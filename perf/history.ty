@@ -1,6 +1,6 @@
 import sql (table, connect, disconnect, transaction, rows as sql-rows)
 import path (Path)
-import date (utc-now)
+import date (now, UTC)
 import hash (sha256)
 import json
 import os
@@ -241,7 +241,7 @@ pub fn record-run(
     let dirty-value = Int(meta.dirty)
     let full-suite-value = Int(full-suite)
     let eligible-value = Int(eligible)
-    let recorded-at = "{utc-now()}Z"
+    let recorded-at = now(UTC).format('%FT%T%.fZ')
     let benchmark-count = #results
     let phase = "run metadata (dirty={dirty-value}, full_suite={full-suite-value}, "
                 "auto_eligible={eligible-value}, benchmarks={#results}/{expected-count})"

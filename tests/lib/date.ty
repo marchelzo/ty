@@ -1,1208 +1,393 @@
-import date hiding (Duration)
+import date (..)
 import time
+import ty.test (assert-throws)
 
-pub fn test-duration-basic() {
-    let d = date.Duration(hours=1, minutes=30)
-    assert(d.hours == 1)
-    assert(d.minutes == 30)
-    assert(!d.blank?)
-    assert("{d}" == 'PT1H30M')
+let NY = Zone('America/New_York')
+
+fn at(text: String) -> Zoned {
+    Zoned.parse(text)
 }
 
-pub fn test-duration-blank() {
-    let d = date.Duration()
-    assert(d.blank?)
-    assert(d.sign == 0)
-    assert("{d}" == 'PT0S')
+pub fn date-construction-and-validation() {
+    let d = Date(2024, 2, 29)
+    assert((d.year, d.month, d.day) == (2024, 2, 29))
+    assert(d.leap? && d.days-in-month == 29 && d.days-in-year == 366)
+    assert-throws(Date(2023, 2, 29), ValueError, /day must be in 1..28/)
+    assert-throws(Date(2024, 13, 1), ValueError, /month/)
+    assert-throws(Date(2100, 2, 29), ValueError)
+    assert(Date(1900, 2, 28).days-in-year == 365 && Date(2000, 1, 1).leap?)
 }
 
-pub fn test-duration-negated() {
-    let d = date.Duration(days=5, hours=3)
-    let n = d.negated()
-    assert(n.days == -5)
-    assert(n.hours == -3)
-    assert("{n}" == '-P5DT3H')
-}
-
-pub fn test-duration-abs() {
-    let d = date.Duration(days=-5, hours=-3)
-    let a = d.abs()
-    assert(a.days == 5 && a.hours == 3)
-}
-
-pub fn test-duration-add() {
-    let a = date.Duration(hours=1, minutes=30)
-    let b = date.Duration(hours=2, minutes=45)
-    let c = a + b
-    assert(c.hours == 3 && c.minutes == 75)
-}
-
-pub fn test-duration-total-seconds() {
-    let d = date.Duration(hours=1, minutes=30, seconds=15)
-    assert(d.total-seconds == 5415.0)
-}
-
-pub fn test-duration-with-fraction() {
-    let d = date.Duration(seconds=1, milliseconds=500)
-    assert("{d}" == 'PT1.5S')
-}
-
-pub fn test-duration-sign() {
-    assert(date.Duration(days=1).sign == 1)
-    assert(date.Duration(days=-1).sign == -1)
-    assert(date.Duration().sign == 0)
-}
-
-pub fn test-duration-rejects-mixed-signs() {
-    try {
-        date.Duration(hours=1, minutes=-30)
-        assert(false, 'should have thrown')
-    } catch e: ValueError { assert(true) }
-}
-
-pub fn test-duration-calendar-compare-requires-relative-date() {
-    try {
-        date.Duration.compare(date.Duration(months=1), date.Duration(days=30))
-        assert(false, 'should have thrown')
-    } catch e: ValueError { assert(true) }
-}
-
-pub fn test-duration-calendar-compare-with-relative-date() {
-    let leap-february = PlainDate(2024, 2, 1)
-    assert(date.Duration.compare(date.Duration(months=1), date.Duration(days=29), leap-february) == 0)
-    assert(date.Duration(months=1).total('days', leap-february) == 29.0)
-}
-
-/* --- PlainDate tests --- */
-
-pub fn test-plain-date-create() {
-    let d = PlainDate(2024, 3, 15)
-    assert(d.year == 2024)
-    assert(d.month == 3)
-    assert(d.day == 15)
-    assert("{d}" == '2024-03-15')
-}
-
-pub fn test-plain-date-from-string() {
-    let d = PlainDate.from('2024-03-15')
-    assert(d.year == 2024 && d.month == 3 && d.day == 15)
-}
-
-pub fn test-plain-date-leap-year() {
-    assert(PlainDate(2024, 1, 1).in-leap-year)
-    assert(!PlainDate(2023, 1, 1).in-leap-year)
-    assert(PlainDate(2000, 1, 1).in-leap-year)
-    assert(!PlainDate(1900, 1, 1).in-leap-year)
-}
-
-pub fn test-plain-date-day-of-week() {
-    /* 2024-01-01 is a Monday */
-    assert(PlainDate(2024, 1, 1).day-of-week == 1)
-    /* 2024-01-07 is a Sunday */
-    assert(PlainDate(2024, 1, 7).day-of-week == 7)
-    /* 2024-03-15 is a Friday */
-    assert(PlainDate(2024, 3, 15).day-of-week == 5)
-}
-
-pub fn test-plain-date-day-of-year() {
-    assert(PlainDate(2024, 1, 1).day-of-year == 1)
-    assert(PlainDate(2024, 12, 31).day-of-year == 366)
-    assert(PlainDate(2023, 12, 31).day-of-year == 365)
-}
-
-pub fn test-plain-date-iso-week-year-boundaries() {
-    let new-year = PlainDate(2021, 1, 1)
-    assert(new-year.week-of-year == 53)
-    assert(new-year.year-of-week == 2020)
-    let year-end = PlainDate(2018, 12, 31)
-    assert(year-end.week-of-year == 1)
-    assert(year-end.year-of-week == 2019)
-    assert(year-end.month-code == 'M12')
-    assert(year-end.calendar-id == 'iso8601')
-}
-
-pub fn test-plain-date-days-in-month() {
-    assert(PlainDate(2024, 2, 1).days-in-month == 29)
-    assert(PlainDate(2023, 2, 1).days-in-month == 28)
-    assert(PlainDate(2024, 1, 1).days-in-month == 31)
-    assert(PlainDate(2024, 4, 1).days-in-month == 30)
-}
-
-pub fn test-plain-date-add-days() {
-    let d = PlainDate(2024, 1, 30)
-    let r = d.add(date.Duration(days=5))
-    assert(r == PlainDate(2024, 2, 4))
-}
-
-pub fn test-plain-date-add-months() {
-    let d = PlainDate(2024, 1, 31)
-    let r = d.add(date.Duration(months=1))
-    /* Jan 31 + 1 month = Feb 29 (2024 is leap) */
-    assert(r == PlainDate(2024, 2, 29))
-}
-
-pub fn test-plain-date-add-years() {
-    let d = PlainDate(2024, 2, 29)
-    let r = d.add(date.Duration(years=1))
-    /* Feb 29 + 1 year = Feb 28 (2025 not leap) */
-    assert(r == PlainDate(2025, 2, 28))
-}
-
-pub fn test-plain-date-subtract() {
-    let d = PlainDate(2024, 3, 1)
-    let r = d.subtract(date.Duration(days=1))
-    assert(r == PlainDate(2024, 2, 29))
-}
-
-pub fn test-plain-date-until() {
-    let a = PlainDate(2024, 1, 1)
-    let b = PlainDate(2024, 1, 31)
-    let d = a.until(b)
-    assert(d.days == 30)
-}
-
-pub fn test-plain-date-since() {
-    let a = PlainDate(2024, 1, 31)
-    let b = PlainDate(2024, 1, 1)
-    let d = a.since(b)
-    assert(d.days == 30)
-}
-
-pub fn test-plain-date-comparison() {
-    let a = PlainDate(2024, 1, 1)
-    let b = PlainDate(2024, 6, 15)
-    assert(a < b)
-    assert(b > a)
-    assert(a <= a)
-    assert(a >= a)
-    assert(a == PlainDate(2024, 1, 1))
-}
-
-pub fn test-plain-date-with() {
-    let d = PlainDate(2024, 3, 15)
-    let r = d.with(month=1)
-    assert(r == PlainDate(2024, 1, 15))
-}
-
-pub fn test-plain-date-operator-plus-minus() {
-    let d = PlainDate(2024, 6, 15)
-    assert(d + date.Duration(days=1) == PlainDate(2024, 6, 16))
-    assert(d - date.Duration(days=1) == PlainDate(2024, 6, 14))
-}
-
-pub fn test-plain-date-diff-operator() {
-    let a = PlainDate(2024, 1, 1)
-    let b = PlainDate(2024, 1, 11)
-    let d = b - a
-    assert(d.days == 10)
-}
-
-pub fn test-plain-date-cross-year() {
-    let d = PlainDate(2023, 12, 31)
-    assert(d.add(date.Duration(days=1)) == PlainDate(2024, 1, 1))
-}
-
-pub fn test-plain-date-to-datetime() {
-    let d = PlainDate(2024, 6, 15)
-    let dt = d.to-plain-date-time()
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 0 && dt.minute == 0 && dt.second == 0)
-}
-
-/* --- PlainTime tests --- */
-
-pub fn test-plain-time-create() {
-    let t = PlainTime(13, 30, 45)
-    assert(t.hour == 13 && t.minute == 30 && t.second == 45)
-    assert("{t}" == '13:30:45')
-}
-
-pub fn test-plain-time-from-string() {
-    let t = PlainTime.from('14:30:00')
-    assert(t.hour == 14 && t.minute == 30 && t.second == 0)
-}
-
-pub fn test-plain-time-from-string-fractional() {
-    let t = PlainTime.from('10:30:00.500')
-    assert(t.hour == 10 && t.minute == 30 && t.millisecond == 500)
-}
-
-pub fn test-plain-time-with-fractions() {
-    let t = PlainTime(10, 30, 0, 123, 456, 789)
-    assert("{t}" == '10:30:00.123456789')
-}
-
-pub fn test-plain-time-add() {
-    let t = PlainTime(23, 30, 0)
-    let r = t.add(date.Duration(hours=2))
-    /* Wraps around midnight */
-    assert(r.hour == 1 && r.minute == 30)
-}
-
-pub fn test-plain-time-subtract() {
-    let t = PlainTime(1, 0, 0)
-    let r = t.subtract(date.Duration(hours=2))
-    assert(r.hour == 23)
-}
-
-pub fn test-plain-time-until() {
-    let a = PlainTime(10, 0, 0)
-    let b = PlainTime(12, 30, 0)
-    let d = a.until(b)
-    assert(d.hours == 2 && d.minutes == 30)
-}
-
-pub fn test-plain-time-comparison() {
-    let a = PlainTime(10, 0, 0)
-    let b = PlainTime(12, 0, 0)
-    assert(a < b)
-    assert(b > a)
-    assert(a == PlainTime(10, 0, 0))
-}
-
-pub fn test-plain-time-midnight() {
-    let t = PlainTime(0, 0, 0)
-    assert("{t}" == '00:00:00')
-}
-
-pub fn test-plain-time-with() {
-    let t = PlainTime(10, 30, 45)
-    let r = t.with(hour=8)
-    assert(r.hour == 8 && r.minute == 30 && r.second == 45)
-}
-
-/* --- PlainDateTime tests --- */
-
-pub fn test-plain-date-time-create() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 0)
-    assert("{dt}" == '2024-06-15T14:30:00')
-}
-
-pub fn test-plain-date-time-from-string() {
-    let dt = PlainDateTime.from('2024-06-15T14:30:00')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-plain-date-time-add-across-midnight() {
-    let dt = PlainDateTime(2024, 1, 1, 23, 0, 0)
-    let r = dt.add(date.Duration(hours=2))
-    assert(r == PlainDateTime(2024, 1, 2, 1, 0, 0))
-}
-
-pub fn test-plain-date-time-subtract-across-midnight() {
-    let dt = PlainDateTime(2024, 1, 2, 1, 0, 0)
-    let r = dt.subtract(date.Duration(hours=2))
-    assert(r == PlainDateTime(2024, 1, 1, 23, 0, 0))
-}
-
-pub fn test-plain-date-time-add-months-and-hours() {
-    let dt = PlainDateTime(2024, 1, 31, 12, 0, 0)
-    let r = dt.add(date.Duration(months=1, hours=6))
-    assert(r == PlainDateTime(2024, 2, 29, 18, 0, 0))
-}
-
-pub fn test-plain-date-time-until() {
-    let a = PlainDateTime(2024, 1, 1, 0, 0, 0)
-    let b = PlainDateTime(2024, 1, 2, 12, 30, 0)
-    let d = a.until(b)
-    assert(d.days == 1 && d.hours == 12 && d.minutes == 30)
-}
-
-pub fn test-plain-date-time-comparison() {
-    let a = PlainDateTime(2024, 1, 1, 10, 0, 0)
-    let b = PlainDateTime(2024, 1, 1, 12, 0, 0)
-    assert(a < b)
-    assert(b > a)
-}
-
-pub fn test-plain-date-time-to-parts() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 45)
-    let d = dt.to-plain-date()
-    let t = dt.to-plain-time()
-    assert(d == PlainDate(2024, 6, 15))
-    assert(t == PlainTime(14, 30, 45))
-}
-
-pub fn test-plain-date-time-with() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 0)
-    let r = dt.with(hour=8, minute=0)
-    assert(r == PlainDateTime(2024, 6, 15, 8, 0, 0))
-}
-
-pub fn test-plain-date-time-day-of-week() {
-    let dt = PlainDateTime(2024, 1, 1, 12, 0, 0)
-    assert(dt.day-of-week == 1) /* Monday */
-}
-
-/* --- Instant tests --- */
-
-pub fn test-instant-from-epoch() {
-    let i = Instant.from-epoch-seconds(0)
-    assert(i.epoch-seconds == 0)
-    assert("{i}" == '1970-01-01T00:00:00Z')
-}
-
-pub fn test-instant-from-epoch-ms() {
-    let i = Instant.from-epoch-milliseconds(1000)
-    assert(i.epoch-seconds == 1)
-    assert(i.epoch-milliseconds == 1000)
-}
-
-pub fn test-instant-from-string() {
-    let i = Instant.from('2024-01-01T00:00:00Z')
-    let dt = i.to-plain-date-time-utc()
-    assert(dt.year == 2024 && dt.month == 1 && dt.day == 1)
-}
-
-pub fn test-instant-from-string-offset() {
-    let i = Instant.from('2024-01-01T05:30:00+05:30')
-    let dt = i.to-plain-date-time-utc()
-    /* 05:30 +05:30 = 00:00 UTC */
-    assert(dt.year == 2024 && dt.month == 1 && dt.day == 1)
-    assert(dt.hour == 0 && dt.minute == 0)
-}
-
-pub fn test-instant-add() {
-    let i = Instant.from-epoch-seconds(0)
-    let r = i.add(date.Duration(hours=24))
-    assert(r.epoch-seconds == 86400)
-}
-
-pub fn test-instant-subtract() {
-    let i = Instant.from-epoch-seconds(86400)
-    let r = i.subtract(date.Duration(hours=24))
-    assert(r.epoch-seconds == 0)
-}
-
-pub fn test-instant-until() {
-    let a = Instant.from-epoch-seconds(0)
-    let b = Instant.from-epoch-seconds(3661)
-    let d = a.until(b)
-    assert(d.seconds == 3661)
-    let balanced = a.until(b, 'hour')
-    assert(balanced.hours == 1 && balanced.minutes == 1 && balanced.seconds == 1)
-}
-
-pub fn test-instant-comparison() {
-    let a = Instant.from-epoch-seconds(0)
-    let b = Instant.from-epoch-seconds(1)
-    assert(a < b)
-    assert(b > a)
-    assert(a == Instant.from-epoch-seconds(0))
-}
-
-pub fn test-instant-rejects-calendar-units() {
-    try {
-        Instant.from-epoch-seconds(0).add(date.Duration(months=1))
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
+pub fn epoch-days-round-trip() {
+    assert(Date(1970, 1, 1).epoch-day == 0)
+    assert(Date(1969, 12, 31).epoch-day == -1)
+    assert(Date(2000, 3, 1).epoch-day == 11017)
+    for n in [-1_000_000, -719_528, -1, 0, 1, 59, 60, 11016, 2_932_896, 1_000_000] {
+        assert(Date.from-epoch-day(n).epoch-day == n)
+    }
+    for n in -800..800 {
+        let d = Date.from-epoch-day(n * 97)
+        assert(Date(d.year, d.month, d.day) == d)
     }
 }
 
-pub fn test-instant-diff-operator() {
-    let a = Instant.from-epoch-seconds(0)
-    let b = Instant.from-epoch-seconds(7200)
-    let d = b - a
-    assert(d.seconds == 7200)
+pub fn weekdays-and-iso-weeks() {
+    assert(Date(1970, 1, 1).weekday == THURSDAY)
+    assert(Date(2024, 1, 1).weekday == MONDAY && Date(2023, 12, 31).weekday == SUNDAY)
+    assert(Date(2024, 12, 30).iso-week == (2025, 1))
+    assert(Date(2021, 1, 3).iso-week == (2020, 53))
+    assert(Date(2026, 6, 15).iso-week == (2026, 25))
+    assert(Date(2024, 12, 31).day-of-year == 366)
+    assert(Date(2024, 1, 31).next(FRIDAY) == Date(2024, 2, 2))
+    assert(Date(2024, 2, 2).next(FRIDAY) == Date(2024, 2, 9))
+    assert(Date(2024, 1, 31).prev(WEDNESDAY) == Date(2024, 1, 24))
+    assert-throws(Date(2024, 1, 1).next(8), ValueError)
 }
 
-pub fn test-instant-roundtrip() {
-    let i = Instant.from('2024-06-15T10:30:00Z')
-    let s = "{i}"
-    let j = Instant.from(s)
-    assert(i == j)
+pub fn date-navigation() {
+    let d = Date(2024, 1, 31)
+    assert(d.first-of-month == Date(2024, 1, 1) && d.last-of-month == d)
+    assert(Date(2023, 2, 10).last-of-month == Date(2023, 2, 28))
+    assert(d.first-of-year == Date(2024, 1, 1) && d.last-of-year == Date(2024, 12, 31))
+    assert(d.with(month: 2) == Date(2024, 2, 29))
+    assert(d.with(year: 2023, month: 2) == Date(2023, 2, 28))
+    assert-throws(d.with(month: 2, day: 30), ValueError)
+    assert(d.date == d)
 }
 
-pub fn test-instant-rejects-days() {
-    try {
-        Instant.from-epoch-seconds(0).add(date.Duration(days=1))
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
+pub fn date-arithmetic() {
+    let d = Date(2024, 1, 31)
+    assert(d + MONTH == Date(2024, 2, 29))
+    assert(d + 2 * MONTH == Date(2024, 3, 31))
+    assert(d + MONTH + MONTH == Date(2024, 3, 29))
+    assert(d + YEAR + MONTH == Date(2025, 2, 28))
+    assert(d - MONTH == Date(2023, 12, 31))
+    assert(d + WEEK == Date(2024, 2, 7) && d + 3 * DAY == Date(2024, 2, 3))
+    assert(d + 1d == Date(2024, 2, 1) && d - 31d == Date(2023, 12, 31))
+    assert(d + Period(days: 1, time: 48h) == Date(2024, 2, 3))
+    assert-throws(d + 36h, ValueError, /whole number of days/)
+    assert(Date(2024, 3, 1) - d == 30d)
+    assert((Date(2024, 3, 1) - d) / 1d == 30.0)
+    assert(d - Date(2024, 3, 1) == -30d)
+}
+
+pub fn date-differences() {
+    let a = Date(2024, 1, 31)
+    assert(a.until(Date(2025, 3, 15)) == Period(years: 1, months: 1, days: 15))
+    assert(a.until(Date(2024, 2, 29)) == Period(days: 29))
+    assert(a.until(Date(2024, 2, 29), largest: WEEK) == Period(weeks: 4, days: 1))
+    assert(a.until(Date(2025, 3, 15), largest: MONTH) == Period(months: 13, days: 15))
+    assert(a.until(Date(2025, 3, 15), largest: DAY) == Period(days: 409))
+    assert(Date(2025, 3, 15).until(a) == -Period(years: 1, months: 1, days: 15))
+    assert(Date(2025, 3, 15).since(a) == Period(years: 1, months: 1, days: 15))
+    assert(a.until(a).zero?)
+    assert-throws(a.until(Date(2024, 2, 1), largest: 1h), ValueError)
+    assert-throws(a.until(Date(2024, 2, 1), largest: 2 * DAY), ValueError, /unit must be/)
+}
+
+pub fn date-ordering-and-hashing() {
+    let ds = [Date(2024, 3, 1), Date(1999, 12, 31), Date(2024, 2, 29)]
+    assert(ds.sort() == [Date(1999, 12, 31), Date(2024, 2, 29), Date(2024, 3, 1)])
+    assert(Date(2024, 1, 1) < Date(2024, 1, 2) && Date(2024, 1, 1) == Date(2024, 1, 1))
+    assert(%{Date(2024, 1, 1): 'x'}[Date(2024, 1, 1)] == 'x')
+    assert(#%{Date(2024, 1, 1), Date(2024, 1, 1), Date(2024, 1, 2)} == 2)
+}
+
+pub fn date-text() {
+    assert("{Date(2024, 2, 9)}" == '2024-02-09')
+    assert("{Date(-400, 1, 31)}" == '-000400-01-31')
+    assert("{Date(12345, 6, 7)}" == '+012345-06-07')
+    assert("{Date(5, 6, 7)}" == '0005-06-07')
+    assert(Date.parse('-000400-01-31') == Date(-400, 1, 31))
+    assert(Date.parse('+012345-06-07') == Date(12345, 6, 7))
+    assert(Date.parse('2024-01-05T10:30:00+05:30[Asia/Kolkata]') == Date(2024, 1, 5))
+    assert-throws(Date.parse('2024-01-05T10:30:00Z'), ValueError, /Zoned.parse/)
+    assert-throws(Date.parse('2024-1-5'), ValueError)
+    assert-throws(Date.parse('10:30'), ValueError, /no date/)
+}
+
+pub fn time-of-day() {
+    let t = TimeOfDay(14, 30, 5, 120_000_000)
+    assert((t.hour, t.minute, t.second, t.nanosecond) == (14, 30, 5, 120_000_000))
+    assert("{t}" == '14:30:05.12' && "{TimeOfDay(9)}" == '09:00:00')
+    assert(t.since-midnight == 14h + 30m + 5s + 120ms)
+    assert(TimeOfDay.of(t.since-midnight) == t)
+    assert(t + 10h == TimeOfDay(0, 30, 5, 120_000_000))
+    assert(t - 15h == TimeOfDay(23, 30, 5, 120_000_000))
+    assert(t - NOON == 2h + 30m + 5s + 120ms)
+    assert(NOON - t == -(t - NOON))
+    assert(t.round(1m) == TimeOfDay(14, 30) && t.ceil(1m) == TimeOfDay(14, 31))
+    assert(t.floor(15m) == TimeOfDay(14, 30) && t.round(1h) == TimeOfDay(15))
+    assert(TimeOfDay(23, 59, 31).round(1m) == MIDNIGHT)
+    assert(MIDNIGHT < NOON && [NOON, MIDNIGHT].sort() == [MIDNIGHT, NOON])
+    assert(t.with(hour: 1, nanosecond: 0) == TimeOfDay(1, 30, 5))
+    assert-throws(TimeOfDay(24), ValueError, /hour/)
+    assert-throws(TimeOfDay(23, 59, 60), ValueError, /second/)
+    assert-throws(TimeOfDay.of(1d), ValueError)
+    assert-throws(t.round(7m), ValueError, /evenly divide/)
+}
+
+pub fn time-of-day-parsing() {
+    assert(TimeOfDay.parse('07:05') == TimeOfDay(7, 5))
+    assert(TimeOfDay.parse('T07:05:09,5') == TimeOfDay(7, 5, 9, 500_000_000))
+    assert(TimeOfDay.parse('23:59:60.123456789') == TimeOfDay(23, 59, 59, 123_456_789))
+    assert(TimeOfDay.parse('7:05 pm', '%I:%M %p') == TimeOfDay(19, 5))
+    assert(TimeOfDay.parse('12:00 a.m.', '%I:%M %p') == MIDNIGHT)
+    assert-throws(TimeOfDay.parse('23:59:61'), ValueError)
+}
+
+pub fn date-times() {
+    let dt = DateTime(2024, 3, 10, 2, 30)
+    assert(dt.date == Date(2024, 3, 10) && dt.time == TimeOfDay(2, 30))
+    assert((dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.weekday) == (2024, 3, 10, 2, 30, SUNDAY))
+    assert(Date(2024, 3, 10).at(TimeOfDay(2, 30)) == dt)
+    assert(Date(2024, 3, 10) + TimeOfDay(2, 30) == dt)
+    assert(dt + 90m == DateTime(2024, 3, 10, 4))
+    assert(dt + 22h == DateTime(2024, 3, 11, 0, 30))
+    assert(dt - DateTime(2024, 1, 1) == 69d + 2h + 30m)
+    assert(DateTime(2024, 1, 31, 23) + MONTH + 2h == DateTime(2024, 3, 1, 1))
+    assert(dt.with(day: 31, minute: 0) == DateTime(2024, 3, 31, 2))
+    assert(dt.floor(1d) == DateTime(2024, 3, 10) && dt.ceil(1d) == DateTime(2024, 3, 11))
+    assert(dt.round(1h) == DateTime(2024, 3, 10, 3))
+    assert(DateTime(1969, 12, 31, 23, 59, 59, 999_999_999).ceil(1s) == DateTime(1970, 1, 1))
+    assert(DateTime(1969, 12, 31, 12).round(1d) == DateTime(1970, 1, 1))
+    assert("{dt}" == '2024-03-10T02:30:00')
+    assert(DateTime.parse('2024-03-10T02:30') == dt && DateTime.parse('2024-03-10 02:30:00') == dt)
+    assert(DateTime.parse('2024-03-10') == DateTime(2024, 3, 10))
+    assert(DateTime(2024, 1, 15, 12).until(DateTime(2024, 2, 15, 11, 59, 59))
+           == Period(days: 30, time: 23h + 59m + 59s))
+    assert(#%{dt, DateTime(2024, 3, 10, 2, 30), DateTime(2024, 3, 10)} == 2)
+}
+
+pub fn periods() {
+    let p = Period(years: 1, months: 2, weeks: 3, days: 4, time: 5h + 6m + 7.25s)
+    assert((p.months, p.days, p.time) == (14, 25, 5h + 6m + 7.25s))
+    assert("{p}" == 'P1Y2M25DT5H6M7.25S')
+    assert(YEAR == 12 * MONTH && WEEK == 7 * DAY && Period.parse('P3W') == Period(days: 21))
+    assert(Period.parse("{p}") == p)
+    assert("{Period()}" == 'PT0S' && Period().zero?)
+    assert("{-Period(days: 2, time: 3h)}" == '-P2DT3H')
+    assert("{MONTH - DAY}" == 'P1M-1D')
+    assert("{Period(time: -90s)}" == '-PT1M30S')
+    assert("{3 * MONTH + 2h}" == 'P3MT2H' && "{2h + MONTH}" == 'P1MT2H')
+    assert(MONTH * 2 == 2 * MONTH && MONTH + MONTH == Period(months: 2))
+    assert(WEEK - 1d == Period(weeks: 1, days: 0, time: -1d))
+    assert(Period.parse('-P1Y') == -YEAR && Period.parse('P1M-1D') == MONTH - DAY)
+    assert(Period.parse('PT0.5S') == Period(time: 500ms) && Period.parse('PT-1.5S') == Period(time: -1500ms))
+    assert(%{YEAR: 1}[Period(years: 1)] == 1)
+    for bad in ['P', 'PT', 'P1H', '1D', 'P1.5D', ''] {
+        assert-throws(Period.parse(bad), ValueError)
     }
 }
 
-/* --- ZonedDateTime tests --- */
+pub fn fixed-and-named-zones() {
+    assert(Zone('UTC') == UTC && "{UTC}" == 'UTC' && Zone('Z') == UTC)
+    assert(Zone('+05:30').name == '+05:30' && Zone('-0800').name == '-08:00')
+    assert(Zone(5h + 45m) == Zone('+05:45') && Zone(Zone('+01')) == Zone('+01:00'))
+    assert(Zone(-3h).offset(time.time()) == -3h)
+    assert-throws(Zone('Mars/Olympus_Mons'), ValueError, /unknown time zone/)
+    assert-throws(Zone('../../etc/passwd'), ValueError)
+    assert-throws(Zone('+24:00'), ValueError)
+}
 
-pub fn test-zoned-date-time-fixed-offset() {
-    let zdt = Instant.from('2024-01-01T00:00:00Z').to-zoned-date-time-iso('+05:30')
-    assert(zdt.to-plain-date-time() == PlainDateTime(2024, 1, 1, 5, 30))
-    assert(zdt.offset == '+05:30')
-    assert("{zdt}" == '2024-01-01T05:30:00+05:30[+05:30]')
+pub fn posix-rules() {
+    let z = Zone('EST5EDT4,M3.2.0/2,M11.1.0/2')
+    let summer = at('2024-07-01T12:00:00Z').instant
+    let winter = at('2024-01-01T12:00:00Z').instant
+    assert(z.offset(summer) == -4h && z.abbrev(summer) == 'EDT' && z.dst?(summer))
+    assert(z.offset(winter) == -5h && z.abbrev(winter) == 'EST' && !z.dst?(winter))
+    let south = Zone('<+1030>-10:30<+11>-11,M10.1.0,M4.1.0')
+    assert(south.offset(winter) == 11h && south.offset(summer) == 10h + 30m)
+    assert(south.abbrev(summer) == '+1030')
+    assert(Zone('JST-9').offset(summer) == 9h)
+}
+
+pub fn now-and-today() {
+    let before = time.time()
+    let z = now(NY)
+    assert(z.zone == NY && before <= z.instant && z.instant <= time.time())
+    assert(now(UTC).date == today(UTC))
+    assert(Zone.local :: Zone && now().zone == Zone.local)
 }
 
 #|if !__windows__
-pub fn test-zoned-date-time-from-string() {
-    let zdt = ZonedDateTime.from('2024-01-15T12:00:00-05:00[America/New_York]')
-    assert(zdt.hour == 12 && zdt.offset == '-05:00')
-    assert(zdt.to-instant() == Instant.from('2024-01-15T17:00:00Z'))
+
+pub fn zone-lookups() {
+    let t = at('2024-07-04T16:00:00Z').instant
+    assert(NY.offset(t) == -4h && NY.abbrev(t) == 'EDT' && NY.dst?(t))
+    assert(Zone('Asia/Kathmandu').offset(t) == 5h + 45m)
+    assert(Zone('Australia/Lord_Howe').offset(t) == 10h + 30m)
+    assert(Zone('Europe/London').abbrev(at('2024-01-01T00:00:00Z').instant) == 'GMT')
+    assert(Zone('America/Sao_Paulo').offset(at('2100-01-01T00:00:00Z').instant) == -3h)
+    assert(NY.offset(at('2300-07-01T00:00:00Z').instant) == -4h)
+    assert(NY.offset(at('1800-01-01T00:00:00Z').instant) == -(4h + 56m + 2s))
 }
 
-pub fn test-zoned-date-time-changes-zone-without-changing-instant() {
-    let ny = Instant.from('2024-06-15T12:00:00Z').to-zoned-date-time-iso('America/New_York')
-    let tokyo = ny.with-time-zone('Asia/Tokyo')
-    assert(ny.epoch-nanoseconds == tokyo.epoch-nanoseconds)
-    assert(ny.hour == 8 && tokyo.hour == 21)
+pub fn resolving-wall-clock-times() {
+    let gap = DateTime(2024, 3, 10, 2, 30)
+    let fold = DateTime(2024, 11, 3, 1, 30)
+    let utc = (dt, prefer) -> "{Zoned(NY.resolve(dt, prefer), UTC).datetime}"
+    assert(utc(gap, 'compatible') == '2024-03-10T07:30:00')
+    assert(utc(gap, 'later') == '2024-03-10T07:30:00')
+    assert(utc(gap, 'earlier') == '2024-03-10T06:30:00')
+    assert(utc(fold, 'compatible') == '2024-11-03T05:30:00')
+    assert(utc(fold, 'earlier') == '2024-11-03T05:30:00')
+    assert(utc(fold, 'later') == '2024-11-03T06:30:00')
+    assert-throws(NY.resolve(gap, 'reject'), ValueError, /does not exist/)
+    assert-throws(NY.resolve(fold, 'reject'), ValueError, /ambiguous/)
+    assert-throws(NY.resolve(fold, 'surprise'), ValueError, /disambiguation/)
+    assert(gap.zoned(NY).hour == 3 && gap.zoned(NY, 'earlier').hour == 1)
+    assert(fold.zoned(NY).offset == -4h && fold.zoned(NY, 'later').offset == -5h)
 }
 
-pub fn test-zoned-date-time-normalizes-case-and-compares-aliases() {
-    let instant = Instant.from-epoch-seconds(0)
-    let lower = instant.to-zoned-date-time-iso('america/new_york')
-    assert(lower.time-zone-id == 'America/New_York')
-    let utc = instant.to-zoned-date-time-iso('UTC')
-    let etc-utc = instant.to-zoned-date-time-iso('Etc/UTC')
-    assert(utc.equals(etc-utc))
-    assert(!instant.to-zoned-date-time-iso('UTC').equals(
-        instant.to-zoned-date-time-iso('+00:00')
-    ))
+pub fn zoned-basics() {
+    let z = at('2024-03-10T03:30:00-04:00[America/New_York]')
+    assert(z.zone == NY && z.offset == -4h && z.abbrev == 'EDT' && z.dst?)
+    assert(z.datetime == DateTime(2024, 3, 10, 3, 30) && z.date == Date(2024, 3, 10))
+    assert((z.hour, z.minute, z.weekday) == (3, 30, SUNDAY))
+    assert("{z}" == '2024-03-10T03:30:00-04:00[America/New_York]')
+    assert(at("{z}") == z)
+    assert(z.instant == time::UNIX_EPOCH + 1_710_055_800s)
+    assert(Zoned(z.instant, NY) == z)
+    assert(z.with-zone('Asia/Tokyo').datetime == DateTime(2024, 3, 10, 16, 30))
+    assert(z.with-zone('Asia/Tokyo') != z && z.with-zone('Asia/Tokyo') <=> z == 0)
+    assert("{at('2024-03-10T07:30:00Z')}" == '2024-03-10T07:30:00+00:00[UTC]')
+    assert("{at('2024-03-10T07:30:00+05:30')}" == '2024-03-10T07:30:00+05:30[+05:30]')
+    assert("{Zoned(z.instant, '-04:56:02')}" == '2024-03-10T02:33:58-04:56:02[-04:56:02]')
 }
 
-pub fn test-zoned-date-time-dst-gap-disambiguation() {
-    let dt = PlainDateTime(2024, 3, 10, 2, 30)
-    let compatible = dt.to-zoned-date-time('America/New_York')
-    let earlier = dt.to-zoned-date-time('America/New_York', 'earlier')
-    assert(compatible.hour == 3 && compatible.minute == 30)
-    assert(earlier.hour == 1 && earlier.minute == 30)
-    try {
-        dt.to-zoned-date-time('America/New_York', 'reject')
-        assert(false, 'should have rejected nonexistent local time')
-    } catch e: ValueError { assert(true) }
+pub fn zoned-parsing() {
+    let gap = '2024-03-10T02:30:00[America/New_York]'
+    let fold = '2024-11-03T01:30:00[America/New_York]'
+    assert(at(gap).hour == 3 && Zoned.parse(gap, prefer: 'earlier').hour == 1)
+    assert(at(fold) == Zoned.parse(fold, prefer: 'earlier'))
+    assert(Zoned.parse(fold, prefer: 'later').offset == -5h)
+    assert-throws(Zoned.parse(gap, prefer: 'reject'), ValueError)
+    assert(at('2024-11-03T01:30:00-05:00[America/New_York]').offset == -5h)
+    assert(Zoned.parse('2024-01-05T10:00:00', zone: NY).offset == -5h)
+    assert(Zoned.parse('2024-01-05T10:00:00+01:00', zone: NY).zone == Zone('+01:00'))
+    assert(at('2024-01-05T10:00:00+01:00[Europe/Paris][u-ca=iso8601]').zone.name == 'Europe/Paris')
+    assert(at('2016-12-31T23:59:60Z') == at('2016-12-31T23:59:59Z'))
+    assert-throws(at('2024-01-05T10:00:00'), ValueError, /no time zone/)
+    assert-throws(at('2016-12-31T23:59:61Z'), ValueError)
 }
 
-pub fn test-zoned-date-time-dst-overlap-disambiguation() {
-    let dt = PlainDateTime(2024, 11, 3, 1, 30)
-    let earlier = dt.to-zoned-date-time('America/New_York', 'earlier')
-    let later = dt.to-zoned-date-time('America/New_York', 'later')
-    assert(earlier.offset == '-04:00' && later.offset == '-05:00')
-    assert(earlier.to-instant().until(later.to-instant()).seconds == 3600)
+pub fn zoned-arithmetic-across-transitions() {
+    let z = at('2024-03-09T12:00:00-05:00[America/New_York]')
+    assert(z + DAY == at('2024-03-10T12:00:00-04:00[America/New_York]'))
+    assert(z + 1d == at('2024-03-10T13:00:00-04:00[America/New_York]'))
+    assert((z + DAY) - z == 23h)
+    assert(z + Period(days: 1, time: 1h) == at('2024-03-10T13:00:00-04:00[America/New_York]'))
+    assert(z.until(z + DAY) == DAY && z.until(z + DAY, largest: 1h) == Period(time: 23h))
+    let fall = at('2024-11-02T12:00:00-04:00[America/New_York]')
+    assert((fall + DAY) - fall == 25h)
+    assert((fall + DAY).day-length == 25h && (z + DAY).day-length == 23h && z.day-length == 1d)
+    assert(at('2024-01-31T09:00:00-05:00[America/New_York]') + MONTH
+           == at('2024-02-29T09:00:00-05:00[America/New_York]'))
+    let apia = at('2011-12-29T12:00:00-10:00[Pacific/Apia]')
+    assert(apia + DAY == at('2011-12-31T12:00:00+14:00[Pacific/Apia]'))
 }
 
-pub fn test-zoned-date-time-calendar-and-clock-arithmetic() {
-    let start = ZonedDateTime.from('2024-03-09T12:00:00-05:00[America/New_York]')
-    let next-day = start.add(date.Duration(days=1))
-    let next-24-hours = start.add(date.Duration(hours=24))
-    assert(next-day.hour == 12 && next-day.offset == '-04:00')
-    assert(next-24-hours.hour == 13)
-    assert(start.until(next-day).hours == 23)
-    assert(date.Duration.compare(date.Duration(days=1), date.Duration(hours=24), start) == -1)
+pub fn zoned-with-and-rounding() {
+    let first = at('2024-11-03T01:30:00-04:00[America/New_York]')
+    let second = at('2024-11-03T01:30:00-05:00[America/New_York]')
+    assert(first.with(minute: 45).offset == -4h && second.with(minute: 45).offset == -5h)
+    assert(second.with(minute: 45, prefer: 'earlier').offset == -5h)
+    assert(second.with(hour: 3).offset == -5h && first.with(day: 4).offset == -5h)
+    assert(second.floor(1h) == at('2024-11-03T01:00:00-05:00[America/New_York]'))
+    assert(second.start-of-day == at('2024-11-03T00:00:00-04:00[America/New_York]'))
+    assert(second.floor(1d) == second.start-of-day)
+    assert(second.ceil(1d) == at('2024-11-04T00:00:00-05:00[America/New_York]'))
+    assert(first.round(1d) == first.start-of-day && second.round(1d) == first.start-of-day)
+    let late = at('2024-11-03T13:00:00-05:00[America/New_York]')
+    assert(late.round(1d) == late.ceil(1d))
+    let lord = at('2024-10-06T01:00:00+10:30[Australia/Lord_Howe]')
+    assert(lord.day-length == 23h + 30m)
+    let havana = at('2024-03-10T12:00:00-04:00[America/Havana]')
+    assert(havana.start-of-day.hour == 1)
 }
 
-pub fn test-zoned-date-time-hours-in-day() {
-    assert(ZonedDateTime.from('2024-03-10T12:00:00-04:00[America/New_York]').hours-in-day == 23.0)
-    assert(ZonedDateTime.from('2024-11-03T12:00:00-05:00[America/New_York]').hours-in-day == 25.0)
-}
-
-pub fn test-zoned-date-time-posix-footer-future-rules() {
-    let ny-summer = Instant.from('2040-06-19T12:00:00Z').to-zoned-date-time-iso('America/New_York')
-    let ny-winter = Instant.from('2040-01-19T12:00:00Z').to-zoned-date-time-iso('America/New_York')
-    assert(ny-summer.offset == '-04:00' && ny-winter.offset == '-05:00')
-
-    let syd-summer = Instant.from('2040-01-19T12:00:00Z').to-zoned-date-time-iso('Australia/Sydney')
-    let syd-winter = Instant.from('2040-06-19T12:00:00Z').to-zoned-date-time-iso('Australia/Sydney')
-    assert(syd-summer.offset == '+11:00' && syd-winter.offset == '+10:00')
-}
-
-pub fn test-plain-date-to-zoned-date-time() {
-    let zdt = PlainDate(2024, 6, 15).to-zoned-date-time(
-        'America/New_York', PlainTime(9, 30)
-    )
-    assert(zdt.hour == 9 && zdt.minute == 30)
-}
 #|]
 
-/* --- PlainYearMonth tests --- */
-
-pub fn test-plain-year-month-create() {
-    let ym = PlainYearMonth(2024, 3)
-    assert(ym.year == 2024 && ym.month == 3)
-    assert("{ym}" == '2024-03')
+pub fn formatting() {
+    let z = Zoned.parse('2024-03-05T07:08:09.012345678-05:00[-05:00]')
+    assert(z.format('%Y-%m-%d %H:%M:%S') == '2024-03-05 07:08:09')
+    assert(z.format('%F %T %z %:z %::z %:::z') == '2024-03-05 07:08:09 -0500 -05:00 -05:00:00 -05')
+    assert(z.format('%a %A %b %B %h') == 'Tue Tuesday Mar March Mar')
+    assert(z.format('%e|%-d|%_m|%-I%P|%I %p|%k|%l') == ' 5|5| 3|7am|07 AM| 7| 7')
+    assert(z.format('%j %u %w %V %G %g %U %W %C %y') == '065 2 2 10 2024 24 09 10 20 24')
+    assert(z.format('%N|%3N|%6f|%f|%.f|%.3f') == '012345678|012|012345|012345678|.012345678|.012')
+    assert(z.format('%s %Q %Z %%') == '1709640489 -05:00 -05:00 %')
+    assert(z.format('%^a %^B %10A|%-Y') == 'TUE MARCH    Tuesday|2024')
+    assert(z.format('%D %R %r') == '03/05/24 07:08 07:08:09 AM')
+    assert(z.format('%c') == 'Tue Mar  5 07:08:09 2024')
+    assert(TimeOfDay(13).format('%.f|%f|%I%p') == '|0|01PM')
+    assert(Date(-44, 3, 15).format('%Y %C %y') == '-0044 -01 56')
+    assert("{Date(2024, 1, 5):%d %b %Y}" == '05 Jan 2024')
+    assert("{Date(2024, 1, 5):>12}|{NOON:<10}|" == '  2024-01-05|12:00:00  |')
+    assert("{Date(2024, 1, 5):>14%d %b}|" == '        05 Jan|')
+    assert-throws(Date(2024, 1, 5).format('%H'), ValueError, /needs a time of day/)
+    assert-throws(DateTime(2024, 1, 5).format('%z'), ValueError, /needs a time zone/)
+    assert-throws(Date(2024, 1, 5).format('%E'), ValueError, /unknown format directive/)
 }
 
-pub fn test-plain-year-month-from-string() {
-    let ym = PlainYearMonth.from('2024-06')
-    assert(ym.year == 2024 && ym.month == 6)
+pub fn strict-parsing-with-formats() {
+    assert(Date.parse('05/03/2024', '%d/%m/%Y') == Date(2024, 3, 5))
+    assert(Date.parse('Tuesday, March 5, 2024', '%A, %B %-d, %Y') == Date(2024, 3, 5))
+    assert(Date.parse('5 mar 24', '%d %b %y') == Date(2024, 3, 5))
+    assert(Date.parse('1/2/70', '%D') == Date(1970, 1, 2))
+    assert(Date.parse('2024.065', '%Y.%j') == Date(2024, 3, 5))
+    assert(Date.parse('2024-W10-2', '%G-W%V-%u') == Date(2024, 3, 5))
+    assert(Date.parse('2020-W53-7', '%G-W%V-%u') == Date(2021, 1, 3))
+    assert(Date.parse('2024-W52-7', '%G-W%V-%u') == Date(2024, 12, 29))
+    assert-throws(Date.parse('2021-W53-1', '%G-W%V-%u'), ValueError, /ISO week/)
+    assert(Date.parse('20240305', '%Y%m%d') == Date(2024, 3, 5))
+    assert(DateTime.parse('2024-03-05 7:08:09.5 PM', '%F %I:%M:%S%.f %p')
+           == DateTime(2024, 3, 5, 19, 8, 9, 500_000_000))
+    assert(DateTime.parse('Tue Mar  5 07:08:09 2024', '%c') == DateTime(2024, 3, 5, 7, 8, 9))
+    assert(Zoned.parse('2024-03-05 07:08 +0530', '%F %R %z').offset == 5h + 30m)
+    assert(Zoned.parse('2024-03-05 07:08 PST', '%F %R %Z').instant
+           == at('2024-03-05T15:08:00Z').instant)
+    assert(Zoned.parse('1709640489', '%s').instant == z-instant('2024-03-05T12:08:09Z'))
+    assert(Zoned.parse('05.03.2024 07:08 [Europe/Berlin]', '%d.%m.%Y %R [%Q]').offset == 1h)
+    assert(Zoned.parse('2024-03-05 07:08', '%F %R', zone: NY).offset == -5h)
+    assert-throws(Date.parse('Mon, March 5, 2024', '%a, %B %d, %Y'), ValueError, /Tuesday, not a Monday/)
+    assert-throws(Date.parse('2024-03', '%Y-%m'), ValueError, /no date/)
+    assert-throws(Zoned.parse('2024-03-05 07:08 JST', '%F %R %Z'), ValueError, /ambiguous/)
+    assert-throws(Date.parse('31/02/2024', '%d/%m/%Y'), ValueError)
+    assert-throws(Date.parse('x', '%E'), ValueError, /cannot be parsed/)
 }
 
-pub fn test-plain-year-month-add() {
-    let ym = PlainYearMonth(2024, 11)
-    let r = ym.add(date.Duration(months=3))
-    assert(r == PlainYearMonth(2025, 2))
+fn z-instant(text: String) -> Instant {
+    at(text).instant
 }
 
-pub fn test-plain-year-month-subtract() {
-    let ym = PlainYearMonth(2024, 2)
-    let r = ym.subtract(date.Duration(months=3))
-    assert(r == PlainYearMonth(2023, 11))
-}
-
-pub fn test-plain-year-month-until() {
-    let a = PlainYearMonth(2024, 1)
-    let b = PlainYearMonth(2024, 7)
-    let d = a.until(b)
-    assert(d.months == 6)
-}
-
-pub fn test-plain-year-month-days-in-month() {
-    assert(PlainYearMonth(2024, 2).days-in-month == 29)
-    assert(PlainYearMonth(2023, 2).days-in-month == 28)
-}
-
-pub fn test-plain-year-month-comparison() {
-    let a = PlainYearMonth(2024, 1)
-    let b = PlainYearMonth(2024, 6)
-    assert(a < b)
-    assert(a == PlainYearMonth(2024, 1))
-}
-
-pub fn test-plain-year-month-to-date() {
-    let ym = PlainYearMonth(2024, 2)
-    let d = ym.to-plain-date(29)
-    assert(d == PlainDate(2024, 2, 29))
-}
-
-/* --- PlainMonthDay tests --- */
-
-pub fn test-plain-month-day-create() {
-    let md = PlainMonthDay(12, 25)
-    assert(md.month == 12 && md.day == 25)
-    assert("{md}" == '12-25')
-}
-
-pub fn test-plain-month-day-from-string() {
-    let md = PlainMonthDay.from('--02-29')
-    assert(md.month == 2 && md.day == 29)
-}
-
-pub fn test-plain-month-day-to-date-leap() {
-    let md = PlainMonthDay(2, 29)
-    /* In a non-leap year, clamp to 28 */
-    let d = md.to-plain-date(2023)
-    assert(d == PlainDate(2023, 2, 28))
-    /* In a leap year, keep 29 */
-    let d2 = md.to-plain-date(2024)
-    assert(d2 == PlainDate(2024, 2, 29))
-}
-
-pub fn test-plain-month-day-equals() {
-    assert(PlainMonthDay(3, 14) == PlainMonthDay(3, 14))
-    assert(!(PlainMonthDay(3, 14) == PlainMonthDay(3, 15)))
-}
-
-/* --- Now tests --- */
-
-pub fn test-now-instant() {
-    let i = Now.instant()
-    /* Should be after 2024-01-01 */
-    assert(i.epoch-seconds > 1704067200)
-}
-
-pub fn test-now-plain-date-utc() {
-    let d = Now.plain-date-utc()
-    assert(d.year >= 2024)
-}
-
-pub fn test-now-plain-date-time-utc() {
-    let dt = Now.plain-date-time-utc()
-    assert(dt.year >= 2024)
-    assert(dt.hour >= 0 && dt.hour <= 23)
-}
-
-pub fn test-now-plain-date-local() {
-    let d = Now.plain-date-local()
-    assert(d.year >= 2024)
-}
-
-pub fn test-now-plain-time-local() {
-    let t = Now.plain-time-local()
-    assert(t.hour >= 0 && t.hour <= 23)
-    assert(t.minute >= 0 && t.minute <= 59)
-}
-
-/* --- Validation tests --- */
-
-pub fn test-invalid-date-month() {
-    try {
-        PlainDate(2024, 13, 1)
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
+pub fn fuzzy-parsing() {
+    let p = (text: String) -> "{parse(text, zone: NY)}"
+    assert(p('2024-01-05') == '2024-01-05T00:00:00-05:00[America/New_York]')
+    assert(p('2024-01-05T10:00:00+02:00') == '2024-01-05T10:00:00+02:00[+02:00]')
+    assert(p('2024-01-05T10:00:00Z') == '2024-01-05T10:00:00+00:00[UTC]')
+    assert(p('Jan 5, 2024 3pm') == '2024-01-05T15:00:00-05:00[America/New_York]')
+    assert(p('Friday, January 5th, 2024 at 3:30 p.m.') == '2024-01-05T15:30:00-05:00[America/New_York]')
+    assert(p('5 March 2024') == '2024-03-05T00:00:00-05:00[America/New_York]')
+    assert(p('March 2024') == '2024-03-01T00:00:00-05:00[America/New_York]')
+    assert(p('2024/01/05 18:45:10.25') == '2024-01-05T18:45:10.25-05:00[America/New_York]')
+    assert(p('12/25/2024 10:00 PST') == '2024-12-25T10:00:00-08:00[-08:00]')
+    assert(p('25/12/2024') == '2024-12-25T00:00:00-05:00[America/New_York]')
+    assert(p('01/02/03') == '2003-01-02T00:00:00-05:00[America/New_York]')
+    assert("{parse('01/02/03', zone: NY, day-first?: true).date}" == '2003-02-01')
+    assert(p('Tue, 05 Mar 2024 14:00:00 GMT') == '2024-03-05T14:00:00+00:00[UTC]')
+    assert(p('2024-03-05 14:00 UTC+5:30') == '2024-03-05T14:00:00+05:30[+05:30]')
+    assert(p('2024-03-05 14:00 [Asia/Tokyo]') == '2024-03-05T14:00:00+09:00[Asia/Tokyo]')
+    assert(p('2024-03-05 14:00 Europe/Paris') == '2024-03-05T14:00:00+01:00[Europe/Paris]')
+    assert(p('20240105') == '2024-01-05T00:00:00-05:00[America/New_York]')
+    assert(p('1700000000') == '2023-11-14T17:13:20-05:00[America/New_York]')
+    assert(p('1700000000123') == '2023-11-14T17:13:20.123-05:00[America/New_York]')
+    assert(parse('noon', zone: NY).time == NOON && parse('midnight', zone: NY).time == MIDNIGHT)
+    assert(parse('tomorrow 9:30am', zone: NY).date == today(NY) + 1d)
+    assert(parse('yesterday', zone: NY).date == today(NY) - 1d)
+    assert(parse('now', zone: NY).zone == NY)
+    for bad in ['', 'soon', 'Jan', '13/45/2024', 'the day after', '2024-02-30'] {
+        assert-throws(parse(bad, zone: NY), ValueError)
     }
-}
-
-pub fn test-invalid-date-day() {
-    try {
-        PlainDate(2024, 2, 30)
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
-    }
-}
-
-pub fn test-invalid-time-hour() {
-    try {
-        PlainTime(24, 0, 0)
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
-    }
-}
-
-pub fn test-plain-date-feb29-leap() {
-    /* Should succeed */
-    let d = PlainDate(2024, 2, 29)
-    assert(d.day == 29)
-}
-
-pub fn test-plain-date-feb29-nonleap() {
-    try {
-        PlainDate(2023, 2, 29)
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
-    }
-}
-
-/* --- date.Duration.from(String) tests --- */
-
-pub fn test-duration-from-string-basic() {
-    let d = date.Duration.from('P1Y2M3DT4H5M6S')
-    assert(d.years == 1 && d.months == 2 && d.days == 3)
-    assert(d.hours == 4 && d.minutes == 5 && d.seconds == 6)
-}
-
-pub fn test-duration-from-string-time-only() {
-    let d = date.Duration.from('PT1H30M')
-    assert(d.hours == 1 && d.minutes == 30)
-    assert(d.years == 0 && d.days == 0)
-}
-
-pub fn test-duration-from-string-negative() {
-    let d = date.Duration.from('-P5D')
-    assert(d.days == -5)
-    assert(d.sign == -1)
-}
-
-pub fn test-duration-from-string-fractional-seconds() {
-    let d = date.Duration.from('PT1.5S')
-    assert(d.seconds == 1 && d.milliseconds == 500)
-}
-
-pub fn test-duration-from-string-weeks() {
-    let d = date.Duration.from('P2W')
-    assert(d.weeks == 2)
-}
-
-pub fn test-duration-from-string-roundtrip() {
-    let d = date.Duration(years=1, months=2, days=3, hours=4, minutes=5, seconds=6)
-    let s = "{d}"
-    let d2 = date.Duration.from(s)
-    assert(d2.years == 1 && d2.months == 2 && d2.days == 3)
-    assert(d2.hours == 4 && d2.minutes == 5 && d2.seconds == 6)
-}
-
-/* --- date.Duration.total() tests --- */
-
-pub fn test-duration-total-hours() {
-    let d = date.Duration(days=1, hours=6)
-    assert(d.total('hours') == 30.0)
-}
-
-pub fn test-duration-total-minutes() {
-    let d = date.Duration(hours=2, minutes=30)
-    assert(d.total('minutes') == 150.0)
-}
-
-pub fn test-duration-total-milliseconds() {
-    let d = date.Duration(seconds=1, milliseconds=500)
-    assert(d.total('milliseconds') == 1500.0)
-}
-
-/* --- date.Duration.round() tests --- */
-
-pub fn test-duration-round-to-hours() {
-    let d = date.Duration(hours=1, minutes=45)
-    let r = d.round('hour')
-    assert(r.hours == 2 && r.minutes == 0)
-}
-
-pub fn test-duration-round-floor() {
-    let d = date.Duration(hours=1, minutes=59)
-    let r = d.round('hour', 'floor')
-    assert(r.hours == 1 && r.minutes == 0)
-}
-
-pub fn test-duration-round-ceil() {
-    let d = date.Duration(hours=1, minutes=1)
-    let r = d.round('hour', 'ceil')
-    assert(r.hours == 2 && r.minutes == 0)
-}
-
-/* --- date.Duration.compare() tests --- */
-
-pub fn test-duration-compare() {
-    let a = date.Duration(hours=1)
-    let b = date.Duration(minutes=90)
-    assert(date.Duration.compare(a, b) == -1)
-    assert(date.Duration.compare(b, a) == 1)
-    let c = date.Duration(minutes=60)
-    assert(date.Duration.compare(a, c) == 0)
-}
-
-/* --- PlainTime.round() tests --- */
-
-pub fn test-plain-time-round-to-hour() {
-    let t = PlainTime(14, 45, 0)
-    let r = t.round('hour')
-    assert(r.hour == 15 && r.minute == 0 && r.second == 0)
-}
-
-pub fn test-plain-time-round-floor() {
-    let t = PlainTime(14, 59, 59)
-    let r = t.round('hour', 'floor')
-    assert(r.hour == 14 && r.minute == 0)
-}
-
-pub fn test-plain-time-round-to-minute() {
-    let t = PlainTime(10, 30, 45)
-    let r = t.round('minute')
-    assert(r.hour == 10 && r.minute == 31 && r.second == 0)
-}
-
-/* --- PlainDateTime.round() tests --- */
-
-pub fn test-plain-date-time-round-to-hour() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 45, 0)
-    let r = dt.round('hour')
-    assert(r == PlainDateTime(2024, 6, 15, 15, 0, 0))
-}
-
-pub fn test-plain-date-time-round-to-day() {
-    let dt = PlainDateTime(2024, 6, 15, 18, 0, 0)
-    let r = dt.round('day')
-    assert(r == PlainDateTime(2024, 6, 16, 0, 0, 0))
-}
-
-pub fn test-plain-date-time-round-day-floor() {
-    let dt = PlainDateTime(2024, 6, 15, 23, 59, 59)
-    let r = dt.round('day', 'floor')
-    assert(r == PlainDateTime(2024, 6, 15, 0, 0, 0))
-}
-
-/* --- Instant.round() tests --- */
-
-pub fn test-instant-round-to-second() {
-    let i = Instant.from-epoch-nanoseconds(1500000000)
-    let r = i.round('second')
-    assert(r.epoch-nanoseconds == 2000000000)
-}
-
-pub fn test-instant-round-to-minute() {
-    let i = Instant.from-epoch-seconds(90)
-    let r = i.round('minute')
-    assert(r.epoch-seconds == 120)
-}
-
-/* --- compare() tests --- */
-
-pub fn test-plain-date-compare() {
-    let a = PlainDate(2024, 1, 1)
-    let b = PlainDate(2024, 6, 15)
-    assert(PlainDate.compare(a, b) == -1)
-    assert(PlainDate.compare(b, a) == 1)
-    assert(PlainDate.compare(a, a) == 0)
-}
-
-pub fn test-plain-time-compare() {
-    let a = PlainTime(10, 0, 0)
-    let b = PlainTime(12, 0, 0)
-    assert(PlainTime.compare(a, b) == -1)
-    assert(PlainTime.compare(b, a) == 1)
-    assert(PlainTime.compare(a, PlainTime(10, 0, 0)) == 0)
-}
-
-pub fn test-plain-date-time-compare() {
-    let a = PlainDateTime(2024, 1, 1, 10, 0, 0)
-    let b = PlainDateTime(2024, 1, 1, 12, 0, 0)
-    assert(PlainDateTime.compare(a, b) == -1)
-    assert(PlainDateTime.compare(b, a) == 1)
-}
-
-pub fn test-instant-compare() {
-    let a = Instant.from-epoch-seconds(0)
-    let b = Instant.from-epoch-seconds(100)
-    assert(Instant.compare(a, b) == -1)
-    assert(Instant.compare(b, a) == 1)
-    assert(Instant.compare(a, a) == 0)
-}
-
-pub fn test-plain-year-month-compare() {
-    let a = PlainYearMonth(2024, 1)
-    let b = PlainYearMonth(2024, 6)
-    assert(PlainYearMonth.compare(a, b) == -1)
-    assert(PlainYearMonth.compare(b, a) == 1)
-    assert(PlainYearMonth.compare(a, a) == 0)
-}
-
-/* --- Conversion method tests --- */
-
-pub fn test-plain-time-to-plain-date-time() {
-    let t = PlainTime(14, 30, 0)
-    let d = PlainDate(2024, 6, 15)
-    let dt = t.to-plain-date-time(d)
-    assert(dt == PlainDateTime(2024, 6, 15, 14, 30, 0))
-}
-
-pub fn test-plain-date-time-to-year-month() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 0)
-    let ym = dt.to-plain-year-month()
-    assert(ym == PlainYearMonth(2024, 6))
-}
-
-pub fn test-plain-date-time-to-month-day() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 0)
-    let md = dt.to-plain-month-day()
-    assert(md == PlainMonthDay(6, 15))
-}
-
-/* --- date.Duration.create() tests --- */
-
-pub fn test-duration-create() {
-    let d = date.Duration.create(hours=2, minutes=30)
-    assert(d.hours == 2 && d.minutes == 30)
-    assert(d.days == 0 && d.years == 0)
-}
-
-/* --- Smart parser tests --- */
-
-pub fn test-parse-iso-date() {
-    let dt = parse('2024-06-15')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 0)
-}
-
-pub fn test-parse-iso-datetime() {
-    let dt = parse('2024-06-15T14:30:00')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-iso-datetime-with-z() {
-    let dt = parse('2024-06-15T14:30:00Z')
-    assert(dt.year == 2024 && dt.hour == 14)
-}
-
-pub fn test-parse-iso-space-separator() {
-    let dt = parse('2024-06-15 14:30:00')
-    assert(dt.year == 2024 && dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-slash-ymd() {
-    let dt = parse('2024/06/15')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-slash-mdy() {
-    let dt = parse('6/15/2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-slash-mdy-with-time() {
-    let dt = parse('6/15/2024 2:30pm')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-month-day-year() {
-    let dt = parse('June 15, 2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-month-abbrev() {
-    let dt = parse('Jun 15, 2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-month-day-year-time() {
-    let dt = parse('Jun 15, 2024 2:30pm')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-european-style() {
-    let dt = parse('15 June 2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-european-with-time() {
-    let dt = parse('15 Jun 2024 14:30')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-day-name-prefix() {
-    let dt = parse('Sat, Jun 15, 2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-full-day-name() {
-    let dt = parse('Saturday, June 15, 2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-ordinal-day() {
-    let dt = parse('June 1st, 2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 1)
-}
-
-pub fn test-parse-unix-seconds() {
-    let dt = parse('1718451000')
-    assert(dt.year == 2024)
-}
-
-pub fn test-parse-unix-millis() {
-    let dt = parse('1718451000000')
-    assert(dt.year == 2024)
-}
-
-pub fn test-parse-compact-date() {
-    let dt = parse('20240615')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-compact-datetime() {
-    let dt = parse('20240615T143000')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-am-pm() {
-    let dt = parse('2024-06-15 12:00am')
-    assert(dt.hour == 0, "12am should be midnight")
-    let dt2 = parse('2024-06-15 12:00pm')
-    assert(dt2.hour == 12, "12pm should be noon")
-    let dt3 = parse('2024-06-15 11:59pm')
-    assert(dt3.hour == 23 && dt3.minute == 59)
-}
-
-pub fn test-parse-month-year() {
-    let dt = parse('March 2024')
-    assert(dt.year == 2024 && dt.month == 3 && dt.day == 1)
-}
-
-pub fn test-parse-fractional-seconds() {
-    let dt = parse('2024-06-15T14:30:00.123456789')
-    assert(dt.millisecond == 123 && dt.microsecond == 456 && dt.nanosecond == 789)
-}
-
-pub fn test-parse-rfc2822-ish() {
-    let dt = parse('Mon, 15 Jun 2024 14:30:00 GMT')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-    assert(dt.hour == 14 && dt.minute == 30)
-}
-
-pub fn test-parse-us-dash-date() {
-    let dt = parse('06-15-2024')
-    assert(dt.year == 2024 && dt.month == 6 && dt.day == 15)
-}
-
-pub fn test-parse-invalid-throws() {
-    try {
-        parse('not a date')
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
-    }
-}
-
-/* --- Ergonomic API tests --- */
-
-pub fn test-now-returns-datetime() {
-    let n = now()
-    assert(n.year >= 2024)
-    assert(n.hour >= 0 && n.hour <= 23)
-}
-
-pub fn test-today-returns-date() {
-    let t = today()
-    assert(t.year >= 2024)
-    assert(t.month >= 1 && t.month <= 12)
-}
-
-pub fn test-utc-now-returns-datetime() {
-    let u = utc-now()
-    assert(u.year >= 2024)
-}
-
-pub fn test-instant-now-fn() {
-    let i = instant-now()
-    assert(i.epoch-seconds > 1704067200)
-}
-
-pub fn test-yesterday-tomorrow-fns() {
-    let y = yesterday()
-    let t = tomorrow()
-    let d = today()
-    assert(y == d.yesterday)
-    assert(t == d.tomorrow)
-    assert((t - y).days == 2)
-}
-
-pub fn test-unit-constants() {
-    assert(HOUR.hours == 1)
-    assert(DAY.days == 1)
-    assert(WEEK.weeks == 1)
-    assert(MINUTE.minutes == 1)
-    assert(SEC.seconds == 1)
-}
-
-pub fn test-duration-multiply() {
-    let d = 3 * HOUR
-    assert(d.hours == 3)
-    let d2 = MINUTE * 90
-    assert(d2.minutes == 90)
-}
-
-pub fn test-duration-multiply-compound() {
-    let d = 2 * date.Duration(hours=1, minutes=30)
-    assert(d.hours == 2 && d.minutes == 60)
-}
-
-pub fn test-now-plus-duration() {
-    let n = now()
-    let later = n + 3 * HOUR
-    assert(later > n)
-}
-
-pub fn test-now-minus-week() {
-    let n = now()
-    let week-ago = n - WEEK
-    assert(week-ago < n)
-}
-
-pub fn test-date-tomorrow-yesterday() {
-    let d = PlainDate(2024, 6, 15)
-    assert(d.tomorrow == PlainDate(2024, 6, 16))
-    assert(d.yesterday == PlainDate(2024, 6, 14))
-}
-
-pub fn test-date-start-end-of-month() {
-    let d = PlainDate(2024, 2, 15)
-    assert(d.start-of-month == PlainDate(2024, 2, 1))
-    assert(d.end-of-month == PlainDate(2024, 2, 29))
-}
-
-pub fn test-date-start-end-of-year() {
-    let d = PlainDate(2024, 6, 15)
-    assert(d.start-of-year == PlainDate(2024, 1, 1))
-    assert(d.end-of-year == PlainDate(2024, 12, 31))
-}
-
-pub fn test-date-next-last-week() {
-    let d = PlainDate(2024, 6, 15)
-    assert(d.next-week == PlainDate(2024, 6, 22))
-    assert(d.last-week == PlainDate(2024, 6, 8))
-}
-
-pub fn test-datetime-start-of-day() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 45)
-    assert(dt.start-of-day == PlainDateTime(2024, 6, 15))
-}
-
-pub fn test-datetime-end-of-day() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 45)
-    let eod = dt.end-of-day
-    assert(eod.hour == 23 && eod.minute == 59 && eod.second == 59)
-    assert(eod.day == 15)
-}
-
-pub fn test-datetime-tomorrow() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 0)
-    let tom = dt.tomorrow
-    assert(tom.day == 16 && tom.hour == 14 && tom.minute == 30)
-}
-
-pub fn test-datetime-start-of-month() {
-    let dt = PlainDateTime(2024, 6, 15, 14, 30, 0)
-    let som = dt.start-of-month
-    assert(som == PlainDateTime(2024, 6, 1))
-}
-
-pub fn test-chained-navigation() {
-    /* (now() - WEEK).tomorrow.start-of-day style chaining */
-    let d = PlainDate(2024, 6, 15)
-    let r = (d - WEEK).tomorrow.start-of-month
-    /* 2024-06-15 - 7 days = 2024-06-08, +1 = 2024-06-09, start of month = 2024-06-01 */
-    assert(r == PlainDate(2024, 6, 1))
-}
-
-pub fn test-idiomatic-arithmetic() {
-    /* The kind of code you'd actually write */
-    let meeting = PlainDateTime(2024, 6, 15, 14, 0, 0)
-    let reminder = meeting - 30 * MINUTE
-    assert(reminder == PlainDateTime(2024, 6, 15, 13, 30, 0))
-    let next-meeting = meeting + 1 * WEEK
-    assert(next-meeting == PlainDateTime(2024, 6, 22, 14, 0, 0))
-}
-
-/* --- Float * date.Duration tests --- */
-
-pub fn test-float-multiply-half-hour() {
-    let d = 0.5 * HOUR
-    assert(d.minutes == 30 && d.hours == 0)
-}
-
-pub fn test-float-multiply-1-5-days() {
-    let d = 1.5 * DAY
-    assert(d.days == 1 && d.hours == 12)
-}
-
-pub fn test-float-multiply-commutative() {
-    let a = 0.5 * HOUR
-    let b = HOUR * 0.5
-    assert(a.total-nanoseconds == b.total-nanoseconds)
-}
-
-pub fn test-float-multiply-fractional-second() {
-    let d = 0.001 * SEC
-    assert(d.milliseconds == 1 && d.seconds == 0)
-}
-
-pub fn test-float-multiply-negative() {
-    let d = -0.5 * HOUR
-    assert(d.sign == -1)
-    assert(d.minutes == -30)
-}
-
-pub fn test-float-multiply-in-expression() {
-    let meeting = PlainDateTime(2024, 6, 15, 14, 0, 0)
-    let half-hour-later = meeting + 0.5 * HOUR
-    assert(half-hour-later == PlainDateTime(2024, 6, 15, 14, 30, 0))
-}
-
-pub fn test-float-multiply-rejects-calendar-units() {
-    try {
-        0.5 * date.Duration(months=1)
-        assert(false, 'should have thrown')
-    } catch e: ValueError {
-        assert(true)
-    }
-}
-
-pub fn test-instant-and-builtin-time() {
-    let epoch = time.time({year: 70, mon: 0, mday: 1}, utc: true)
-    let i = Instant.of(epoch + 1d + 1500ms)
-    assert(i.epoch-milliseconds == 86_401_500)
-    assert(i.to-time() == epoch + 1d + 1500ms)
-    assert((i + 30m).epoch-seconds == 88_201)
-    assert((i - 1d).epoch-milliseconds == 1_500)
-    assert(time.since(instant-now().to-time()) < 1m)
-}
-
-pub fn test-duration-and-builtin-delta() {
-    assert("{date.Duration.of(90s + 5ns)}" == 'PT90.000000005S')
-    assert("{date.Duration.of(-90s)}" == '-PT90S')
-    assert(date.Duration(hours=1, minutes=30).delta == 90m)
-    assert(date.Duration.of(2h).delta == 2h)
 }

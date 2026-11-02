@@ -366,7 +366,9 @@ pub use time::Tm = {
     ?yday:   Int,
     ?isdst:  Bool,
     ?gmtoff: Int,
-    ?zone:   ?String
+    ?zone:   ?String,
+    ?nsec:   Int,
+    ?tz:     ?String
 }
 
 pub use time::Timespec = {

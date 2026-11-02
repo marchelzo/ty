@@ -5,7 +5,7 @@ import log (..)
 
 pub class DatePicker < Component {
     variant: String | nil
-    value:        date.PlainDate | nil
+    value:        date.Date | nil
     on-change:    Function | nil
     on-select:    Function | nil
     first-day:    Int | nil
@@ -18,7 +18,7 @@ pub class DatePicker < Component {
     __year:       Int = 0
     __month:      Int = 0
     __day:        Int = 0
-    __today:      date.PlainDate | nil = nil
+    __today:      date.Date | nil = nil
     __grid-offset: Int = 0
     __grid-dim:    Int = 0
 
@@ -35,15 +35,15 @@ pub class DatePicker < Component {
     }
 
     __cursor-date() {
-        date.PlainDate(__year, __month, __day.clamp(1, __dim()))
+        date.Date(__year, __month, __day.clamp(1, __dim()))
     }
 
     __dim() -> Int {
-        date.PlainDate(__year, __month, 1).days-in-month
+        date.Date(__year, __month, 1).days-in-month
     }
 
     __nav(d) {
-        let next = __cursor-date().add(d)
+        let next = __cursor-date() + d
         __year  = next.year
         __month = next.month
         __day   = next.day
@@ -61,7 +61,7 @@ pub class DatePicker < Component {
         }
         __year  = y
         __month = m
-        __day   = __day.clamp(1, date.PlainDate(y, m, 1).days-in-month)
+        __day   = __day.clamp(1, date.Date(y, m, 1).days-in-month)
         __fire-change()
     }
 
@@ -88,16 +88,16 @@ pub class DatePicker < Component {
         __ensure-init()
         match ev {
             event.Key({key: 'LEFT', event: (1 or 2), *}) or event.Text('h') =>
-                __nav(-1 * date.DAY),
+                __nav(-1d),
 
             event.Key({key: 'RIGHT', event: (1 or 2), *}) or event.Text('l') =>
-                __nav(1 * date.DAY),
+                __nav(1d),
 
             event.Key({key: 'UP', event: (1 or 2), *}) or event.Text('k') =>
-                __nav(-7 * date.DAY),
+                __nav(-7d),
 
             event.Key({key: 'DOWN', event: (1 or 2), *}) or event.Text('j') =>
-                __nav(7 * date.DAY),
+                __nav(7d),
 
             event.Key({key: 'PAGE_UP', event: (1 or 2), *}) =>
                 __set-month(__year, __month - 1),
@@ -152,9 +152,9 @@ pub class DatePicker < Component {
         let dclr  = dim-color ?? spec-of-part(part('DatePicker', 'weekday', fs, variant))
         let nclr  = color ?? spec-of-part(part('DatePicker', 'day', fs, variant))
 
-        let first = date.PlainDate(__year, __month, 1)
+        let first = date.Date(__year, __month, 1)
         let dim   = first.days-in-month
-        let dow1  = first.day-of-week % 7
+        let dow1  = first.weekday % 7
 
         let offset = (dow1 - fd + 7) % 7
         __grid-offset = offset

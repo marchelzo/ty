@@ -1,6 +1,6 @@
 import ffi as c (C!)
 import ptr (typed, untyped)
-import date (PlainDate, PlainTime, PlainDateTime, Instant, Duration)
+import date (Date, TimeOfDay, DateTime, Zoned, Period)
 import time
 
 let libduckdb = c.open('duckdb') ?? throw RuntimeError(
@@ -139,7 +139,6 @@ const DuckDBSuccess = 0
 const DUCKDB_STATEMENT_TYPE_SELECT     = 1
 const DUCKDB_RESULT_TYPE_QUERY_RESULT  = 3
 
-const USEC_PER_DAY = 86_400_000_000
 
 ns T {
     pub const BOOLEAN         = 1
@@ -266,54 +265,27 @@ fn quote(name: String) -> String {
     "\"{escaped}\""
 }
 
-fn plain-time(us: Int, nanos: Int = 0) -> PlainTime {
-    PlainTime(
-        us / 3_600_000_000,
-        us / 60_000_000 % 60,
-        us / 1_000_000 % 60,
-        us / 1_000 % 1_000,
-        us % 1_000,
-        nanos
-    )
+const CIVIL-EPOCH = DateTime(1970, 1, 1)
+
+fn clock(us: Int, nanos: Int = 0) -> TimeOfDay {
+    TimeOfDay.of(us * 1us + nanos * 1ns)
 }
 
-fn plain-date-time(us: Int) -> PlainDateTime {
-    Instant.from-epoch-microseconds(us).to-plain-date-time-utc()
+fn civil(us: Int) -> DateTime {
+    CIVIL-EPOCH + us * 1us
 }
 
-fn plain-date(days: Int) -> PlainDate {
-    PlainDate(*duckdb_from_date(days))
+fn instant(us: Int) -> WallTime {
+    time::UNIX_EPOCH + us * 1us
 }
 
-fn epoch-days(d: _) -> Int {
-    duckdb_to_date((d.year, d.month, d.day))
+fn micros(d: TimeDelta) -> Int {
+    int(d) / 1_000
 }
 
-fn time-micros(t: _) -> Int {
-    ((t.hour * 60 + t.minute) * 60 + t.second) * 1_000_000
-  + t.millisecond * 1_000
-  + t.microsecond
-}
-
-fn interval(d: Duration) -> (Int, Int, Int) {
-    let micros = ((d.hours * 60 + d.minutes) * 60 + d.seconds) * 1_000_000
-               + d.milliseconds * 1_000
-               + d.microseconds
-               + d.nanoseconds / 1_000
-    (d.years * 12 + d.months, d.weeks * 7 + d.days, micros)
-}
-
-fn duration(parts: (Int, Int, Int)) -> Duration {
+fn period(parts: (Int, Int, Int)) -> Period {
     let (months, days, us) = parts
-    Duration(
-        months:       months,
-        days:         days,
-        hours:        us / 3_600_000_000,
-        minutes:      us / 60_000_000 % 60,
-        seconds:      us / 1_000_000 % 60,
-        milliseconds: us / 1_000 % 1_000,
-        microseconds: us % 1_000
-    )
+    Period(months: months, days: days, time: us * 1us)
 }
 
 fn huge(parts: (Int, Int)) -> Int | Float {
@@ -456,25 +428,25 @@ fn scalar(id: Int) -> Decoder | nil {
         T.BLOB            => ({name: 'BLOB',      read: strings(\Blob().push(_, _))}),
         T.BIT             => ({name: 'BIT',       read: strings(\bits(Blob().push(_, _)))}),
         T.UUID            => ({name: 'UUID',      read: fixed(duckdb_hugeint, uuid)}),
-        T.DATE            => ({name: 'DATE',      read: fixed(c.i32, plain-date)}),
-        T.TIME            => ({name: 'TIME',      read: fixed(c.i64, plain-time)}),
-        T.TIME_NS         => ({name: 'TIME_NS',   read: fixed(c.i64, t -> plain-time(t / 1_000, t % 1_000))}),
+        T.DATE            => ({name: 'DATE',      read: fixed(c.i32, Date.from-epoch-day)}),
+        T.TIME            => ({name: 'TIME',      read: fixed(c.i64, clock)}),
+        T.TIME_NS         => ({name: 'TIME_NS',   read: fixed(c.i64, t -> clock(0, t))}),
         T.TIME_TZ         => ({name: 'TIME WITH TIME ZONE', read: fixed(c.u64, time-tz)}),
-        T.INTERVAL        => ({name: 'INTERVAL',  read: fixed(duckdb_interval, duration)}),
-        T.TIMESTAMP       => ({name: 'TIMESTAMP', read: fixed(c.i64, plain-date-time)}),
-        T.TIMESTAMP_S     => ({name: 'TIMESTAMP_S',  read: fixed(c.i64, \plain-date-time(_ * 1_000_000))}),
-        T.TIMESTAMP_MS    => ({name: 'TIMESTAMP_MS', read: fixed(c.i64, \plain-date-time(_ * 1_000))}),
-        T.TIMESTAMP_NS    => ({name: 'TIMESTAMP_NS', read: fixed(c.i64, \Instant(_).to-plain-date-time-utc())}),
-        T.TIMESTAMP_TZ    => ({name: 'TIMESTAMP WITH TIME ZONE', read: fixed(c.i64, Instant.from-epoch-microseconds)}),
-        T.TIMESTAMP_TZ_NS => ({name: 'TIMESTAMP_NS WITH TIME ZONE', read: fixed(c.i64, Instant)}),
+        T.INTERVAL        => ({name: 'INTERVAL',  read: fixed(duckdb_interval, period)}),
+        T.TIMESTAMP       => ({name: 'TIMESTAMP', read: fixed(c.i64, civil)}),
+        T.TIMESTAMP_S     => ({name: 'TIMESTAMP_S',  read: fixed(c.i64, \civil(_ * 1_000_000))}),
+        T.TIMESTAMP_MS    => ({name: 'TIMESTAMP_MS', read: fixed(c.i64, \civil(_ * 1_000))}),
+        T.TIMESTAMP_NS    => ({name: 'TIMESTAMP_NS', read: fixed(c.i64, \CIVIL-EPOCH + _ * 1ns)}),
+        T.TIMESTAMP_TZ    => ({name: 'TIMESTAMP WITH TIME ZONE', read: fixed(c.i64, instant)}),
+        T.TIMESTAMP_TZ_NS => ({name: 'TIMESTAMP_NS WITH TIME ZONE', read: fixed(c.i64, \time::UNIX_EPOCH + _ * 1ns)}),
         T.SQLNULL         => ({name: 'NULL',      read: _ -> _ -> nil}),
         _                 => nil
     }
 }
 
-fn time-tz(bits: Int) -> (PlainTime, Int) {
+fn time-tz(bits: Int) -> (TimeOfDay, Int) {
     let ((h, m, s, us), offset) = duckdb_from_time_tz(bits)
-    (PlainTime(h, m, s, us / 1_000, us % 1_000), offset)
+    (TimeOfDay(h, m, s, us * 1_000), offset)
 }
 
 fn decimal(lt: _) -> Decoder {
@@ -638,13 +610,13 @@ fn value(x: _) -> _ {
         f: Float         => duckdb_create_double(f),
         s: String        => duckdb_create_varchar_length(s, s.size()),
         b: Blob          => duckdb_create_blob(b, #b),
-        d: PlainDate     => duckdb_create_date(epoch-days(d)),
-        t: PlainTime     => duckdb_create_time(time-micros(t)),
-        t: PlainDateTime => duckdb_create_timestamp(epoch-days(t) * USEC_PER_DAY + time-micros(t)),
-        t: Instant       => duckdb_create_timestamp_tz(t.epoch-microseconds),
-        d: Duration      => duckdb_create_interval(interval(d)),
-        d: TimeDelta     => duckdb_create_interval((0, 0, int(d.microseconds))),
-        t: WallTime      => duckdb_create_timestamp_tz(int(t) / 1_000),
+        d: Date          => duckdb_create_date(d.epoch-day),
+        t: TimeOfDay     => duckdb_create_time(micros(t.since-midnight)),
+        t: DateTime      => duckdb_create_timestamp(micros(t - CIVIL-EPOCH)),
+        z: Zoned         => duckdb_create_timestamp_tz(micros(z.instant - time::UNIX_EPOCH)),
+        t: WallTime      => duckdb_create_timestamp_tz(micros(t - time::UNIX_EPOCH)),
+        p: Period        => duckdb_create_interval((p.months, p.days, micros(p.time))),
+        d: TimeDelta     => duckdb_create_interval((0, 0, micros(d))),
         xs: Array        => list-value(xs),
         d: Dict          => map-value(d),
         t: Tuple         => Tuple.named?(t) ? struct-value(members(t)) : list-value([*t]),

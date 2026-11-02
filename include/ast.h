@@ -71,6 +71,7 @@ struct class_definition {
                         MethodAliasVec aliases;
 
                         ExprVec members;
+                        StmtVec ops;
                 };
                 Expr *type;
         };

@@ -1,4 +1,4 @@
-import date (Instant, Now, ZonedDateTime)
+import date (now, Zone, Zoned, UTC)
 import ffi as c (C!)
 import os
 import path (Path)
@@ -706,19 +706,20 @@ pub class Signature {
     init(
         name: String,
         email: String,
-        date: ZonedDateTime | Instant | Time[time::CLOCK_REALTIME] = Now.zoned-date-time-iso()
+        date: Zoned | Time[time::CLOCK_REALTIME] = now()
     ) {
-        let (instant, offset-nanos) = match date {
-            d: ZonedDateTime => (d.to-instant(), d.offset-nanoseconds),
-            i: Instant       => (i, 0),
-            t                => (Instant.of(t), 0),
+        let z = match date {
+            z: Zoned => z,
+            t        => Zoned(t, UTC)
         }
-        if offset-nanos % 60000000000 != 0 {
+
+        if z.offset % 1m != 0s {
             throw ValueError('git signatures require a whole-minute UTC offset')
         }
 
-        let offset = offset-nanos / 60000000000
-        self.init(name, email, instant.round('second', 'floor').epoch-seconds, offset)
+        let nanos = int(z.instant - time::UNIX_EPOCH)
+
+        self.init(name, email, nanos / 1_000_000_000 - int(nanos % 1_000_000_000 < 0), int(z.offset) / int(1m))
     }
 
     init(name: String, email: String, seconds: Int, offset: Int = 0) {
@@ -728,11 +729,8 @@ pub class Signature {
         self.offset  = offset
     }
 
-    date -> ZonedDateTime {
-        let sign = offset < 0 ? '-' : '+'
-        let minutes = offset.abs
-        let zone = "{sign}{minutes / 60:02}:{minutes % 60:02}"
-        Instant.from-epoch-seconds(seconds).to-zoned-date-time-iso(zone)
+    date -> Zoned {
+        Zoned(time::UNIX_EPOCH + seconds * 1s, Zone(offset * 1m))
     }
 
     __str__() -> String { "{name} <{email}>" }
@@ -837,9 +835,9 @@ pub class GitObject < Handle : Iterable[TreeEntry] {
 
     summary -> String { c.str(raw.git_commit_summary(__require('summary', Kind.Commit))) }
     body -> ?String { text-at(raw.git_commit_body(__require('body', Kind.Commit))) }
-    date -> ZonedDateTime { committed-at }
-    authored-at -> ZonedDateTime { author.date }
-    committed-at -> ZonedDateTime { committer.date }
+    date -> Zoned { committed-at }
+    authored-at -> Zoned { author.date }
+    committed-at -> Zoned { committer.date }
     seconds -> Int { raw.git_commit_time(__require('seconds', Kind.Commit)) }
     offset -> Int { raw.git_commit_time_offset(__require('offset', Kind.Commit)) }
 

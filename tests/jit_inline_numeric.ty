@@ -1,9 +1,17 @@
 import math (nan)
-import date (Instant)
+
+class Stamp {
+    nanos: Int
+
+    init(nanos: Int) {
+        self.nanos = nanos
+    }
+
+    seconds -> Int { nanos / 1000000000 }
+}
 
 pub fn integer-division-in-getter() {
-    let instant = Instant.from-epoch-milliseconds(1000)
-    assert(instant.epoch-seconds == 1)
+    assert(Stamp(1000 * 1000000).seconds == 1)
 }
 
 class InlineNumeric {

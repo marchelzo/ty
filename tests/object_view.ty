@@ -59,6 +59,25 @@ pub fn object-accepts-class-literals() {
     assert(same.a == 5)
 }
 
+class Counted {
+    a: Int
+
+    static inits = 0
+
+    init(a: Int) {
+        Counted.inits += 1
+        self.a = a
+    }
+}
+
+pub fn object-does-not-run-init() {
+    let made = Counted(1)
+    let raw: Counted = object(Counted)
+    assert(made.a == 1 && raw.a == nil && Counted.inits == 1)
+    raw.a = 7
+    assert(raw.a == 7)
+}
+
 pub fn compatible-view-shares-storage() {
     let s = Small(3)
     let t: Twin = object(Twin, s)

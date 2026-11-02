@@ -34,6 +34,7 @@
 
 #include "ty/thread.h"
 #include "chrono.h"
+#include "tz.h"
 #include "polyfill_time.h"
 #include "polyfill_unistd.h"
 #include "polyfill_stdatomic.h"
@@ -8557,487 +8558,346 @@ TY_BUILTIN_RAW(time_diff)
         return TIMEDELTA(ChronoSub(ty, t.ns, ChronoNow(ty, t.clk)));
 }
 
-static time_t
-EpochSeconds(Ty *ty, char const *_name__, int argc, int i)
+static i128
+WallNow(Ty *ty, char const *_name__, int argc, int i)
 {
-        if (argc <= i || IsNil(ARG(i))) {
-                return time(NULL);
-        }
-
-        return ChronoTimespec(INSTANT_ARG(i, CLOCK_REALTIME)).tv_sec;
+        return (argc <= i || IsNil(ARG(i))) ? ChronoNow(ty, CLOCK_REALTIME)
+             :                                INSTANT_ARG(i, CLOCK_REALTIME);
 }
 
-static struct tm
-record_tm(Ty *ty, Value const *v)
+static Value const *
+OptArg(Ty *ty, int argc, Value *kwargs, int i, char const *name)
 {
-        struct tm tm = {0};
-// =============================================================================
-        Value *x;
-#define X(p, t, y, c)                                                          \
-        if ((x = tget_t(v, #p, VALUE_##t)) != NULL) {                          \
-                if (!(c)) {                                                    \
-                        zP("time: bad Tm.%s: %s (%s)", #p, SHOW(x, REPR), #c); \
-                }                                                              \
-                tm.tm_##p = y;                                                 \
+        Value const *v = (argc > i) ? &ARG(i) : NAMED(name);
+        return (v == NULL || IsNil(*v)) ? NULL : v;
+}
+
+static TzZone const *
+ZoneOr(Ty *ty, char const *_name__, Value const *v, TzZone const *dflt)
+{
+        TzZone const *z;
+
+        if (v == NULL) {
+                return dflt;
         }
-// =============================================================================
-        X(sec,    INTEGER, x->z,             x->z >= 0 && x->z <= 60);
-        X(min,    INTEGER, x->z,             x->z >= 0 && x->z <= 59);
-        X(hour,   INTEGER, x->z,             x->z >= 0 && x->z <= 23);
-        X(mday,   INTEGER, x->z,             x->z >= 1 && x->z <= 31);
-        X(mon,    INTEGER, x->z,             x->z >= 0 && x->z <= 11);
-        X(wday,   INTEGER, x->z,             x->z >= 0 && x->z <= 6);
-        X(yday,   INTEGER, x->z,             x->z >= 0 && x->z <= 365);
-        X(year,   INTEGER, x->z,             true);
-        X(isdst,  BOOLEAN, x->boolean,       true);
-        X(gmtoff, INTEGER, x->z,             true);
-        X(zone,   STRING,  TY_TMP_C_STR(*x), true);
-#undef X
-// =============================================================================
+
+        if (v->type != VALUE_STRING) {
+                zP("%s: expected a zone name but got %s", _name__, VSC(v));
+        }
+
+        if ((z = TzFind((char const *)ss(*v), sN(*v))) == NULL) {
+                ChronoValueError(ty, "unknown time zone: '%.*s'", (int)sN(*v), (char const *)ss(*v));
+        }
+
+        return z;
+}
+
+static Value
+Typed(Ty *ty, char const *_name__, char const *what, Value const *v, int type)
+{
+        if (v->type != type) {
+                zP("%s: expected %s to be %s but got %s", _name__, what, TypeName(ty, type), VSC(v));
+        }
+
+        return *v;
+}
+
+static Value
+CivilTm(Ty *ty, Civil const *c)
+{
+        Value tm;
+
+        GC_STOP();
+
+        tm = vTn(
+                "sec",    INTEGER(c->second),
+                "min",    INTEGER(c->minute),
+                "hour",   INTEGER(c->hour),
+                "mday",   INTEGER(c->day),
+                "mon",    INTEGER(c->month - 1),
+                "year",   INTEGER(c->year - 1900),
+                "wday",   INTEGER(ChronoFloorMod(c->days + 4, 7)),
+                "yday",   INTEGER(c->days - ChronoDays(c->year, 1, 1)),
+                "isdst",  BOOLEAN(c->local->dst),
+                "gmtoff", INTEGER(c->local->offset),
+                "zone",   vSsz(c->local->abbrev),
+                "nsec",   INTEGER(c->nsec),
+                "tz",     (c->zone != NULL) ? vSsz(TzName(c->zone)) : NIL
+        );
+
+        GC_RESUME();
+
         return tm;
 }
 
 static Value
-tm_record(Ty *ty, struct tm const *tm)
+ParsedTm(Ty *ty, CivilParse const *p)
 {
-        return vTn(
-                "sec",    INTEGER(tm->tm_sec),
-                "min",    INTEGER(tm->tm_min),
-                "hour",   INTEGER(tm->tm_hour),
-                "mday",   INTEGER(tm->tm_mday),
-                "mon",    INTEGER(tm->tm_mon),
-                "year",   INTEGER(tm->tm_year),
-                "wday",   INTEGER(tm->tm_wday),
-                "yday",   INTEGER(tm->tm_yday),
-                "isdst",  BOOLEAN(tm->tm_isdst),
-                "gmtoff", INTEGER(tm->tm_gmtoff),
-                "zone",   (tm->tm_zone != NULL) ? vSsz(tm->tm_zone) : NIL
-        );
+        Value       items[13];
+        char const *names[13];
+        int         n = 0;
+        Value       tm;
+
+        GC_STOP();
+
+/* ========================================================================= */
+#define F(flag, name, v) do {                    \
+        if (p->has & (flag)) {                   \
+                names[n]   = (name);             \
+                items[n++] = (v);                \
+        }                                        \
+} while (0)
+/* ------------------------------------------------------------------------- */
+        F(PARSED_SECOND, "sec",    INTEGER(p->second));
+        F(PARSED_MINUTE, "min",    INTEGER(p->minute));
+        F(PARSED_HOUR,   "hour",   INTEGER(p->hour));
+        F(PARSED_DAY,    "mday",   INTEGER(p->day));
+        F(PARSED_MONTH,  "mon",    INTEGER(p->month - 1));
+        F(PARSED_YEAR,   "year",   INTEGER(p->year - 1900));
+        F(PARSED_WDAY,   "wday",   INTEGER(p->wday % 7));
+        F(PARSED_YDAY,   "yday",   INTEGER(p->yday - 1));
+        F(PARSED_OFFSET, "gmtoff", INTEGER(p->offset));
+        F(PARSED_ABBREV, "zone",   vSsz(p->abbrev));
+        F(PARSED_NSEC,   "nsec",   INTEGER(p->nsec));
+        F(PARSED_ZONE,   "tz",     vSs(p->zone, p->zone_n));
+/* ------------------------------------------------------------------------- */
+#undef F
+/* ========================================================================= */
+
+        Value *xs  = mAo(max(n, 1) * sizeof (Value), GC_TUPLE);
+        i32   *ids = uAo(max(n, 1) * sizeof (i32), GC_IDS);
+
+        for (int i = 0; i < n; ++i) {
+                xs[i]  = items[i];
+                ids[i] = M_ID(names[i]);
+        }
+
+        tm = TUPLE(xs, ids, n);
+
+        GC_RESUME();
+
+        return tm;
 }
 
+static i64
+TmInt(Value const *tm, char const *name, bool *have)
+{
+        Value const *v = tget_t(tm, name, VALUE_INTEGER);
+
+        *have |= (v != NULL);
+
+        return (v != NULL) ? v->z : 0;
+}
+
+static TzZone const *
+TmZone(Ty *ty, char const *_name__, Value const *tm)
+{
+        Value const *tz = tget_t(tm, "tz", VALUE_STRING);
+        return (tz != NULL) ? ZoneOr(ty, _name__, tz, NULL) : NULL;
+}
+
+static i64
+TmWall(Value const *tm, i32 *nsec)
+{
+        bool      _   = false;
+        i64 const mon = TmInt(tm, "mon", &_);
+        i64 const y   = TmInt(tm, "year", &_) + 1900 + ChronoFloorDiv(mon, 12);
+        i64 const day = ChronoDays(y, (int)ChronoFloorMod(mon, 12) + 1, 1) + TmInt(tm, "mday", &_) - 1;
+
+        *nsec = (i32)TmInt(tm, "nsec", &_);
+
+        return day * 86400
+             + TmInt(tm, "hour", &_) * 3600
+             + TmInt(tm, "min",  &_) * 60
+             + TmInt(tm, "sec",  &_);
+}
+
+static i64
+Localize(Ty *ty, char const *_name__, TzZone const *z, i64 wall, int prefer, i32 const *hint)
+{
+        i64 at;
+        int kind = TzResolve(z, wall, prefer, hint, &at);
+
+        if (prefer == TZ_REJECT && kind != TZ_EXACT) {
+                Civil c = {0};
+                ChronoCivilDate(&c, ChronoFloorDiv(wall, 86400));
+                ChronoCivilClock(&c, ChronoFloorMod(wall, 86400) * TY_S);
+                ChronoValueError(
+                        ty,
+                        "%04"PRIi64"-%02d-%02dT%02d:%02d:%02d %s %s",
+                        c.year,
+                        c.month,
+                        c.day,
+                        c.hour,
+                        c.minute,
+                        c.second,
+                        (kind == TZ_GAP) ? "does not exist in" : "is ambiguous in",
+                        TzName(z)
+                );
+        }
+
+        return at;
+}
+
+static i128
+TmInstant(Ty *ty, char const *_name__, Value const *tm, bool utc, TzZone const *zone)
+{
+        bool         have = false;
+        i32          nsec;
+        i64 const    wall = TmWall(tm, &nsec);
+        i32 const    off  = (i32)TmInt(tm, "gmtoff", &have);
+        TzZone const *tz  = (zone != NULL) ? zone : TmZone(ty, _name__, tm);
+
+        i64 const at = utc            ? wall
+                     : (tz != NULL)   ? Localize(ty, _name__, tz, wall, TZ_COMPATIBLE, have ? &off : NULL)
+                     : have           ? wall - off
+                     :                  Localize(ty, _name__, TzSystem(), wall, TZ_COMPATIBLE, NULL);
+
+        return ChronoSeconds(at) + nsec;
+}
+
+static void
+TmCivil(Ty *ty, char const *_name__, Value const *tm, TzLocal *local, Civil *c)
+{
+        bool         have = false;
+        i32          nsec;
+        i64 const    wall = TmWall(tm, &nsec);
+        i32 const    off  = (i32)TmInt(tm, "gmtoff", &have);
+        Value const *abbr = tget_t(tm, "zone", VALUE_STRING);
+        TzZone const *tz  = TmZone(ty, _name__, tm);
+
+        if (!have && abbr == NULL) {
+                ChronoCivilAt(c, TmInstant(ty, _name__, tm, false, NULL), (tz != NULL) ? tz : TzSystem());
+                return;
+        }
+
+        Value const *dst = tget_t(tm, "isdst", VALUE_BOOLEAN);
+
+        *local = (TzLocal) { .offset = off, .dst = (dst != NULL) && dst->boolean };
+        ty_snprintf(
+                local->abbrev,
+                sizeof local->abbrev,
+                "%.*s",
+                (abbr != NULL) ? (int)sN(*abbr) : 0,
+                (abbr != NULL) ? (char const *)ss(*abbr) : ""
+        );
+
+        c->has     = CIVIL_ZONE;
+        c->zone    = tz;
+        c->local   = local;
+        c->instant = ChronoSeconds(wall - off) + nsec;
+
+        ChronoCivilDate(c, ChronoFloorDiv(wall, 86400));
+        ChronoCivilClock(c, ChronoFloorMod(wall, 86400) * TY_S + nsec);
+}
+
+static Value
+FormatOrThrow(Ty *ty, char const *_name__, Value const *x, Value const *spec, Civil const *c, TzZone const *zone)
+{
+        byte_vector buf = {0};
+        Value       str = NIL;
+        char        err[160] = {0};
+        bool        ok       = false;
+
+        WITH_SCRATCH {
+                ok = (c != NULL) ? ChronoFormatCivil(ty, &buf, (char const *)ss(*spec), sN(*spec), c, err, sizeof err)
+                                 : ChronoFormat(ty, &buf, x, (char const *)ss(*spec), sN(*spec), zone, err, sizeof err);
+                if (ok) {
+                        str = vSs(vv(buf), vN(buf));
+                }
+        }
+
+        if (!ok) {
+                ChronoValueError(ty, "%s: %s", _name__, err);
+        }
+
+        return str;
+}
+
+// time.zone(name: ?String = nil) -> String | nil
+TY_BUILTIN_RAW(time_zone)
+{
+        ASSERT_ARGC("time.zone()", 0, 1);
+
+        if (argc == 0 || IsNil(ARG(0))) {
+                return vSsz(TzName(TzSystem()));
+        }
+
+        Value         name = ARGx(0, VALUE_STRING);
+        TzZone const *z    = TzFind((char const *)ss(name), sN(name));
+
+        return (z != NULL) ? vSsz(TzName(z)) : NIL;
+}
+
+// time.utc-offset(t: Time[time::CLOCK_REALTIME], zone: ?String = nil) -> TimeDelta
+TY_BUILTIN_RAW(time_utcoffset)
+{
+        ASSERT_ARGC("time.utc-offset()", 1, 2);
+
+        i128 const    ns = INSTANT_ARG(0, CLOCK_REALTIME);
+        TzZone const *z  = ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 1, "zone"), TzSystem());
+
+        return TIMEDELTA(ChronoSeconds(TzAt(z, ChronoEpochSeconds(ns))->offset));
+}
+
+// time.localize(
+//     day: Int,
+//     clock: Int,
+//     zone: ?String = nil,
+//     prefer: String = 'compatible',
+//     offset: ?TimeDelta = nil
+// ) -> Time[time::CLOCK_REALTIME]
+TY_BUILTIN_RAW(time_localize)
+{
+        ASSERT_ARGC("time.localize()", 2, 3, 4, 5);
+
+        i64 const     day    = INT_ARG(0);
+        i64 const     clock  = INT_ARG(1);
+        TzZone const *z      = ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), TzSystem());
+        Value const  *prefer = OptArg(ty, argc, kwargs, 3, "prefer");
+        Value const  *hint   = OptArg(ty, argc, kwargs, 4, "offset");
+        i32           off;
+        int           mode   = TZ_COMPATIBLE;
+
+        if (clock < 0 || clock >= TY_D) {
+                ChronoValueError(ty, "time.localize(): clock must be in [0, 1d), got %"PRIi64"ns", clock);
+        }
+
+        if (prefer != NULL) {
+                char const *p = TY_TMP_C_STR(Typed(ty, _name__, "prefer", prefer, VALUE_STRING));
+                mode = s_eq(p, "compatible") ? TZ_COMPATIBLE
+                     : s_eq(p, "earlier")    ? TZ_EARLIER
+                     : s_eq(p, "later")      ? TZ_LATER
+                     : s_eq(p, "reject")     ? TZ_REJECT
+                     :                         -1;
+                if (mode < 0) {
+                        ChronoValueError(ty, "invalid disambiguation: '%s'", p);
+                }
+        }
+
+        if (hint != NULL) {
+                if (!IsDelta(*hint)) {
+                        zP("time.localize(): expected a TimeDelta offset but got %s", VSC(hint));
+                }
+                off = (i32)(hint->ns / TY_S);
+        }
+
+        i64 const wall = day * 86400 + clock / TY_S;
+        i64 const at   = Localize(ty, _name__, z, wall, mode, (hint != NULL) ? &off : NULL);
+
+        return TIME(ChronoSeconds(at) + clock % TY_S, CLOCK_REALTIME);
+}
 
 // time.localtime(t: ?Time[time::CLOCK_REALTIME]) -> time::Tm
 TY_BUILTIN_RAW(time_localtime)
 {
         ASSERT_ARGC("time.localtime()", 0, 1);
 
-        time_t t = EpochSeconds(ty, "time.localtime()", argc, 0);
-        struct tm r = {0};
+        Civil c = {0};
 
-        localtime_r(&t, &r);
+        ChronoCivilAt(&c, WallNow(ty, _name__, argc, 0), TzSystem());
 
-        return tm_record(ty, &r);
-}
-
-/* Read the UTC offset in effect at an instant from an IANA TZif file.  This
- * keeps named-zone conversion independent of the process-global TZ setting,
- * which is important because Ty programs may call time functions concurrently.
- * TZif v2+ files contain a complete 64-bit transition table after the legacy
- * 32-bit table; v1 files use the first table. */
-static u32
-tz_u32(unsigned char const *p)
-{
-        return ((u32)p[0] << 24) | ((u32)p[1] << 16)
-             | ((u32)p[2] << 8) | p[3];
-}
-
-static i64
-tz_i64(unsigned char const *p)
-{
-        i64 n = 0;
-        for (int i = 0; i < 8; i++)
-                n = (n << 8) | p[i];
-        return (i64)n;
-}
-
-static bool
-tz_header(unsigned char const *p, usize n, u32 c[6])
-{
-        if (n < 44 || memcmp(p, "TZif", 4) != 0)
-                return false;
-        for (int i = 0; i < 6; i++)
-                c[i] = tz_u32(p + 20 + i * 4);
-        return true;
-}
-
-static bool
-tz_name_ok(char const *s, usize n)
-{
-        if (n == 0 || s[0] == '/' || s[0] == '\\')
-                return false;
-        for (usize i = 0; i < n; i++) {
-                unsigned char c = s[i];
-                if (!(isalnum(c) || c == '/' || c == '_' || c == '-' || c == '+' || c == '.'))
-                        return false;
-                if (c == '.' && i + 1 < n && s[i + 1] == '.')
-                        return false;
-        }
-        return true;
-}
-
-typedef struct {
-        int month;
-        int week;
-        int weekday;
-        int seconds;
-} TzMonthRule;
-
-typedef struct {
-        i32 standard_offset;
-        i32 daylight_offset;
-        bool has_daylight;
-        TzMonthRule start;
-        TzMonthRule end;
-} TzFooter;
-
-static bool
-tz_parse_number(char const **sp, char const *end, int *out)
-{
-        char const *s = *sp;
-        if (s == end || !isdigit((unsigned char)*s)) {
-                return false;
-        }
-
-        int n = 0;
-        while (s < end && isdigit((unsigned char)*s)) {
-                n = n * 10 + (*s++ - '0');
-                if (n > 1000000) {
-                        return false;
-                }
-        }
-
-        *sp = s;
-        *out = n;
-
-        return true;
-}
-
-static bool
-tz_skip_name(char const **sp, char const *end)
-{
-        char const *s = *sp;
-
-        if (s < end && *s == '<') {
-                char const *start = ++s;
-                while (s < end && *s != '>') {
-                        s++;
-                }
-                if (s == end || s == start) {
-                        return false;
-                }
-                *sp = s + 1;
-                return true;
-        }
-
-        char const *start = s;
-        while (s < end && isalpha((unsigned char)*s)) {
-                s++;
-        }
-
-        if (s - start < 3) {
-                return false;
-        }
-
-        *sp = s;
-
-        return true;
-}
-
-/* Parse a POSIX TZ offset/time. POSIX offsets have the opposite sign from
- * ISO offsets: EST5 means UTC-05:00. */
-static bool
-tz_parse_hms(char const **sp, char const *end, int *out, bool reverse)
-{
-        char const *s = *sp;
-        int sign = 1;
-
-        if (s < end && (*s == '+' || *s == '-')) {
-                if (*s++ == '-') {
-                        sign = -1;
-                }
-        }
-
-        int h, m = 0, sec = 0;
-        if (!tz_parse_number(&s, end, &h)) {
-                return false;
-        }
-
-        if (s < end && *s == ':') {
-                s++;
-                if (!tz_parse_number(&s, end, &m) || m > 59) {
-                        return false;
-                }
-                if (s < end && *s == ':') {
-                        s++;
-                        if (!tz_parse_number(&s, end, &sec) || sec > 59) {
-                                return false;
-                        }
-                }
-        }
-
-        int n = sign * (h * 3600 + m * 60 + sec);
-        *out = reverse ? -n : n;
-        *sp = s;
-
-        return true;
-}
-
-static bool
-tz_parse_month_rule(char const **sp, char const *end, TzMonthRule *r)
-{
-        char const *s = *sp;
-        if (s == end || *s++ != 'M') return false;
-        if (!tz_parse_number(&s, end, &r->month) || s == end || *s++ != '.') return false;
-        if (!tz_parse_number(&s, end, &r->week) || s == end || *s++ != '.') return false;
-        if (!tz_parse_number(&s, end, &r->weekday)) return false;
-        if (r->month < 1 || r->month > 12 || r->week < 1 || r->week > 5
-         || r->weekday < 0 || r->weekday > 6) return false;
-        r->seconds = 2 * 3600;
-        if (s < end && *s == '/') {
-                s++;
-                if (!tz_parse_hms(&s, end, &r->seconds, false)) return false;
-        }
-        *sp = s;
-        return true;
-}
-
-static bool
-tz_parse_footer(char const *s, char const *end, TzFooter *footer)
-{
-        int parsed_offset;
-        if (!tz_skip_name(&s, end)
-         || !tz_parse_hms(&s, end, &parsed_offset, true))
-                return false;
-        footer->standard_offset = parsed_offset;
-        footer->has_daylight = false;
-        if (s == end) return true;
-        if (!tz_skip_name(&s, end)) return false;
-        footer->has_daylight = true;
-        footer->daylight_offset = footer->standard_offset + 3600;
-        if (s < end && *s != ',') {
-                if (!tz_parse_hms(&s, end, &parsed_offset, true))
-                        return false;
-                footer->daylight_offset = parsed_offset;
-        }
-        if (s == end || *s++ != ',' || !tz_parse_month_rule(&s, end, &footer->start)
-         || s == end || *s++ != ',' || !tz_parse_month_rule(&s, end, &footer->end))
-                return false;
-        return s == end;
-}
-
-static int
-tz_days_in_month(int year, int month)
-{
-        static int const days[] = { 31,28,31,30,31,30,31,31,30,31,30,31 };
-        int n = days[month - 1];
-        if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) n++;
-        return n;
-}
-
-static i64
-tz_rule_instant(int year, TzMonthRule const *rule, i32 offset_before)
-{
-        struct tm first = { .tm_year = year - 1900, .tm_mon = rule->month - 1, .tm_mday = 1 };
-        time_t first_seconds = timegm(&first);
-        struct tm first_utc;
-        gmtime_r(&first_seconds, &first_utc);
-        int day = 1 + (rule->weekday - first_utc.tm_wday + 7) % 7 + (rule->week - 1) * 7;
-        int dim = tz_days_in_month(year, rule->month);
-        if (day > dim) day -= 7;
-        return (i64)first_seconds + (day - 1) * 86400LL + rule->seconds - offset_before;
-}
-
-static bool
-tz_footer_offset(char const *s, char const *end, i64 when, i32 *offset, bool *isdst)
-{
-        TzFooter footer;
-
-        if (!tz_parse_footer(s, end, &footer)) {
-                return false;
-        }
-
-        if (!footer.has_daylight) {
-                *offset = footer.standard_offset;
-                *isdst = false;
-                return true;
-        }
-
-        time_t t = (time_t)when;
-        struct tm utc;
-
-        gmtime_r(&t, &utc);
-
-        int  year     = utc.tm_year + 1900;
-        i64  start    = tz_rule_instant(year, &footer.start, footer.standard_offset);
-        i64  finish   = tz_rule_instant(year, &footer.end, footer.daylight_offset);
-        bool daylight = start < finish ? (when >= start && when < finish)
-                                       : (when >= start || when < finish);
-
-        *offset = daylight ? footer.daylight_offset : footer.standard_offset;
-        *isdst  = daylight;
-
-        return true;
-}
-
-static bool
-tz_offset_at(
-        char const *name,
-        usize name_n,
-        i64 when,
-        i32 *offset,
-        bool *isdst
-)
-{
-#ifdef _WIN32
-        (void)name; (void)name_n; (void)when; (void)offset; (void)isdst;
-        return false;
-#else
-        if (!tz_name_ok(name, name_n)) {
-                return false;
-        }
-
-        static char const *roots[] = {
-                "/usr/share/zoneinfo/",
-                "/usr/share/lib/zoneinfo/",
-                "/var/db/timezone/zoneinfo/",
-                NULL
-        };
-
-        byte_vector _buf = {0};
-        char path[PATH_MAX];
-
-        for (int i = 0; roots[i] != NULL; i++) {
-                int m = ty_snprintf(path, sizeof path, "%s%.*s", roots[i], (int)name_n, name);
-                if (m > 0 && (usize)m < sizeof path) {
-                        if (xslurp(path, &_buf)) {
-                                break;
-                        }
-                        v0(_buf);
-                }
-        }
-
-        if (vN(_buf) == 0) {
-                xvF(_buf);
-                return false;
-        }
-
-        unsigned char *buf = (unsigned char *)vv(_buf);
-        usize sz = vN(_buf);
-        u32 c[6];
-        unsigned char const *h = buf;
-        int width = 4;
-
-        if (!tz_header(h, sz, c)) {
-                xvF(_buf);
-                return false;
-        }
-
-        if (h[4] >= '2' && h[4] <= '4') {
-                u64 block = (u64)c[3] * 4 + c[3]
-                          + (u64)c[4] * 6 + c[5]
-                          + (u64)c[2] * 8 + c[1] + c[0];
-                u64 next = 44 + block;
-                if (
-                        (next + 44 > sz)
-                     || !tz_header(buf + next, sz - next, c)
-                ) {
-                        xvF(_buf);
-                        return false;
-                }
-                h = buf + next;
-                width = 8;
-        }
-
-        u32 timecnt = c[3], typecnt = c[4];
-        u64 need = 44 + (u64)timecnt * width + timecnt
-                      + (u64)typecnt * 6;
-
-        if (typecnt == 0 || need > (u64)(buf + sz - h)) {
-                xvF(_buf);
-                return false;
-        }
-
-        unsigned char const *times = h + 44;
-        unsigned char const *indices = times + (u64)timecnt * width;
-        unsigned char const *types = indices + timecnt;
-
-        u32 chosen = 0;
-        i64 last_transition = INT64_MIN;
-
-        for (u32 i = 0; i < timecnt; i++) {
-                i64 transition = width == 8 ? (i64)tz_i64(times + (u64)i * 8)
-                                            : (i64)tz_u32(times + (u64)i * 4);
-                last_transition = transition;
-                if (transition > when) {
-                        break;
-                }
-                chosen = indices[i];
-        }
-
-        u64 block_end = 44 + (u64)timecnt * width + timecnt
-                           + (u64)typecnt * 6 + c[5]
-                           + (u64)c[2] * (width + 4) + c[1] + c[0];
-        if (
-                (width == 8)
-             && (when > last_transition)
-             && (block_end + 2 <= (u64)(buf + sz - h))
-        ) {
-                char const *tail = (char const *)(h + block_end);
-                char const *file_end = (char const *)(buf + sz);
-                if (*tail == '\n') {
-                        tail++;
-                }
-                char const *tail_end = tail;
-                while (
-                        (tail_end < file_end)
-                     && (*tail_end != '\n')
-                     && (*tail_end != '\0')
-                ) {
-                        tail_end++;
-                }
-                if (tail_end > tail && tz_footer_offset(tail, tail_end, when, offset, isdst)) {
-                        xvF(_buf);
-                        return true;
-                }
-        }
-        if (chosen >= typecnt) {
-                xvF(_buf);
-                return false;
-        }
-
-        *offset = (i32)tz_u32(types + (u64)chosen * 6);
-        *isdst = types[(u64)chosen * 6 + 4] != 0;
-
-        xvF(_buf);
-
-        return true;
-#endif
-}
-
-// time.zonetime(t: Time[time::CLOCK_REALTIME], zone: String) -> time::Tm | nil
-TY_BUILTIN_RAW(time_zonetime)
-{
-        ASSERT_ARGC("time.zonetime()", 2);
-
-        Value  zone = ARGx(1, VALUE_STRING);
-        i64 seconds = EpochSeconds(ty, "time.zonetime()", argc, 0);
-
-        i32 offset;
-        bool isdst;
-
-        if (!tz_offset_at((char const *)ss(zone), sN(zone), seconds, &offset, &isdst)) {
-                return NIL;
-        }
-
-        time_t adjusted = (time_t)(seconds + offset);
-        struct tm r = {0};
-        gmtime_r(&adjusted, &r);
-
-        r.tm_gmtoff = offset;
-        r.tm_isdst  = isdst;
-        r.tm_zone   = TY_TMP_C_STR(zone);
-
-        return tm_record(ty, &r);
+        return CivilTm(ty, &c);
 }
 
 // time.gmtime(t: ?Time[time::CLOCK_REALTIME]) -> time::Tm
@@ -9045,123 +8905,133 @@ TY_BUILTIN_RAW(time_gmtime)
 {
         ASSERT_ARGC("time.gmtime()", 0, 1);
 
-        time_t t = EpochSeconds(ty, "time.gmtime()", argc, 0);
-        struct tm r = {0};
+        Civil c = {0};
 
-        gmtime_r(&t, &r);
+        ChronoCivilAt(&c, WallNow(ty, _name__, argc, 0), TzUtc());
 
-        return tm_record(ty, &r);
+        return CivilTm(ty, &c);
 }
 
-static Value
-TimeText(Ty *ty, Value const *v, void const *spec, usize n, bool strf)
+// time.zonetime(t: ?Time[time::CLOCK_REALTIME], zone: ?String = nil) -> time::Tm | nil
+TY_BUILTIN_RAW(time_zonetime)
 {
-        byte_vector buf = {0};
-        Value       str = NIL;
-        bool        ok;
+        ASSERT_ARGC("time.zonetime()", 1, 2);
 
-        WITH_SCRATCH {
-                if (strf) {
-                        ChronoStrftime(ty, &buf, spec, n, v->ns, v->clk);
-                        ok = true;
-                } else {
-                        ok = ChronoFormat(ty, &buf, v, spec, n);
-                }
-                if (ok) {
-                        str = vSs(vv(buf), vN(buf));
-                }
+        Value const  *zone = OptArg(ty, argc, kwargs, 1, "zone");
+        TzZone const *z    = (zone == NULL)                  ? TzSystem()
+                           : (zone->type == VALUE_STRING)    ? TzFind((char const *)ss(*zone), sN(*zone))
+                           :                                   ZoneOr(ty, _name__, zone, NULL);
+        Civil         c    = {0};
+
+        if (z == NULL) {
+                return NIL;
         }
 
-        if (!ok) {
-                zP("time.format(): bad format spec for %s: %.*s", VSC(v), (int)n, (char const *)spec);
-        }
+        ChronoCivilAt(&c, WallNow(ty, _name__, argc, 0), z);
 
-        return str;
+        return CivilTm(ty, &c);
 }
 
-// time.format(x: TimeDelta | Time[Any], spec: String = '') -> String
+// time.format(x: TimeDelta | Time[Any], spec: String = '', zone: ?String = nil) -> String
 TY_BUILTIN_RAW(time_format)
 {
-        ASSERT_ARGC("time.format()", 1, 2);
+        ASSERT_ARGC("time.format()", 1, 2, 3);
 
         Value x    = ARGx(0, VALUE_TIME, VALUE_DURATION, VALUE_TIMEDELTA);
-        Value spec = (argc == 2) ? ARGx(1, VALUE_STRING) : STRING_EMPTY;
+        Value spec = (argc >= 2) ? ARGx(1, VALUE_STRING) : STRING_EMPTY;
 
-        return TimeText(ty, &x, ss(spec), sN(spec), false);
+        return FormatOrThrow(ty, _name__, &x, &spec, NULL, ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), NULL));
+}
+
+// time.format-civil(spec: String, day: ?Int = nil, clock: ?Int = nil) -> String
+TY_BUILTIN_RAW(time_formatcivil)
+{
+        ASSERT_ARGC("time.format-civil()", 1, 2, 3);
+
+        Value        spec  = ARGx(0, VALUE_STRING);
+        Value const *day   = OptArg(ty, argc, kwargs, 1, "day");
+        Value const *clock = OptArg(ty, argc, kwargs, 2, "clock");
+        Civil        c     = {0};
+
+        if (day != NULL) {
+                ChronoCivilDate(&c, Typed(ty, _name__, "day", day, VALUE_INTEGER).z);
+        }
+
+        if (clock != NULL) {
+                i64 const ns = Typed(ty, _name__, "clock", clock, VALUE_INTEGER).z;
+                if (ns < 0 || ns >= TY_D) {
+                        ChronoValueError(ty, "time.format-civil(): clock must be in [0, 1d), got %"PRIi64"ns", ns);
+                }
+                ChronoCivilClock(&c, ns);
+        }
+
+        return FormatOrThrow(ty, _name__, NULL, &spec, &c, NULL);
 }
 
 // time.strftime(
 //     fmt: String,
-//     t: (
-//          Time[time::CLOCK_REALTIME]
-//        | {
-//              ?sec: Int,
-//              ?min: Int,
-//              ?hour: Int,
-//              ?mday: Int,
-//              ?mon: Int,
-//              ?year: Int,
-//              ?wday: Int,
-//              ?yday: Int,
-//              ?isdst: Int | Bool,
-//              ?gmtoff: Int,
-//              ?zone: ?String
-//          }
-//        | nil
-//     ) = nil
+//     t: Time[time::CLOCK_REALTIME] | time::Tm | nil = nil,
+//     zone: ?String = nil
 // ) -> String
 TY_BUILTIN_RAW(time_strftime)
 {
-        ASSERT_ARGC("time.strftime()", 1, 2);
+        ASSERT_ARGC("time.strftime()", 1, 2, 3);
 
-        struct tm tm = {0};
+        Value         fmt  = ARGx(0, VALUE_STRING);
+        Value         t    = (argc >= 2) ? ARGx(1, VALUE_TIME, VALUE_TUPLE, VALUE_NIL) : NIL;
+        TzZone const *zone = ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), NULL);
+        TzLocal       local;
+        Civil         c    = {0};
 
-        Value fmt = ARGx(0, VALUE_STRING);
+        switch (t.type) {
+        case VALUE_TUPLE:
+                TmCivil(ty, _name__, &t, &local, &c);
+                return FormatOrThrow(ty, _name__, NULL, &fmt, &c, NULL);
 
-        if (argc == 2) {
-                Value v = ARG(1);
-                if (v.type == VALUE_TIME) {
-                        return TimeText(ty, &v, ss(fmt), sN(fmt), true);
-                } else if (v.type == VALUE_TUPLE) {
-                        tm = record_tm(ty, &v);
-                } else {
-                        ARGx(1, VALUE_TIME, VALUE_TUPLE);
-                        UNREACHABLE();
-                }
-        } else {
-                time_t sec = time(NULL);
-                localtime_r(&sec, &tm);
-        }
+        case VALUE_TIME:
+                return FormatOrThrow(ty, _name__, &t, &fmt, NULL, zone);
 
-        char *tmp = TY_TMP();
-        int n = strftime(tmp, TY_TMP_N, TY_TMP_C_STR_B(fmt), &tm);
-
-        if (n > 0) {
-                return vSs(tmp, n);
-        } else {
-                return NIL;
+        default:
+                t = TIME(ChronoNow(ty, CLOCK_REALTIME), CLOCK_REALTIME);
+                return FormatOrThrow(ty, _name__, &t, &fmt, NULL, zone);
         }
 }
 
-// time.strptime(
-//     s: String,
-//     fmt: String
-// ) -> {sec: Int, min: Int, hour: Int, mday: Int, mon: Int, year: Int, wday: Int, yday: Int, isdst: Bool}
-TY_BUILTIN(time_strptime)
+// time.strptime(s: String, fmt: ?String = nil) -> time::Tm
+TY_BUILTIN_RAW(time_strptime)
 {
-#ifdef _WIN32
-        NOT_ON_WINDOWS("time.strptime()");
-#else
-        struct tm r = {0};
+        ASSERT_ARGC("time.strptime()", 1, 2);
 
-        strptime(TY_TMP_C_STR_A(s), TY_TMP_C_STR_B(fmt), &r);
+        Value       s   = ARGx(0, VALUE_STRING);
+        Value       fmt = (argc == 2) ? ARGx(1, VALUE_STRING, VALUE_NIL) : NIL;
+        CivilParse  p;
+        char        err[160];
 
-        return tm_record(ty, &r);
-#endif
+        bool const ok = IsNil(fmt) ? ChronoStrptime((char const *)ss(s), sN(s), NULL, 0, &p, err, sizeof err)
+                                   : ChronoStrptime((char const *)ss(s), sN(s), (char const *)ss(fmt), sN(fmt), &p, err, sizeof err);
+
+        if (!ok && err[0] != '\0') {
+                ChronoValueError(ty, "time.strptime(): %s in '%.*s'", err, (int)min(sN(s), 128), (char const *)ss(s));
+        }
+
+        if (!ok) {
+                ChronoValueError(
+                        ty,
+                        "time.strptime(): '%.*s' does not match %s%.*s%s",
+                        (int)min(sN(s), 128),
+                        (char const *)ss(s),
+                        IsNil(fmt) ? "ISO 8601" : "'",
+                        IsNil(fmt) ? 0 : (int)sN(fmt),
+                        IsNil(fmt) ? "" : (char const *)ss(fmt),
+                        IsNil(fmt) ? "" : "'"
+                );
+        }
+
+        return ParsedTm(ty, &p);
 }
 
 // time.time() -> Time[time::CLOCK_REALTIME]
-// time.time(tm: time::Tm, utc: Bool = false) -> Time[time::CLOCK_REALTIME]
+// time.time(tm: time::Tm, utc: Bool = false, zone: ?String = nil) -> Time[time::CLOCK_REALTIME]
 TY_BUILTIN_RAW(time_time)
 {
         ASSERT_ARGC("time.time()", 0, 1);
@@ -9170,12 +9040,10 @@ TY_BUILTIN_RAW(time_time)
                 return TIME(ChronoNow(ty, CLOCK_REALTIME), CLOCK_REALTIME);
         }
 
-        Value v = ARGx(0, VALUE_TUPLE);
-        struct tm t = record_tm(ty, &v);
+        Value         tm   = ARGx(0, VALUE_TUPLE);
+        TzZone const *zone = ZoneOr(ty, _name__, OptArg(ty, 0, kwargs, 0, "zone"), NULL);
 
-        i64 sec = HAVE_FLAG("utc") ? timegm(&t) : mktime(&t);
-
-        return TIME(ChronoSeconds(sec), CLOCK_REALTIME);
+        return TIME(TmInstant(ty, _name__, &tm, HAVE_FLAG("utc"), zone), CLOCK_REALTIME);
 }
 
 // stdio.fileno(fp: ?Ptr[Any]) -> Int
@@ -9698,7 +9566,7 @@ TY_BUILTIN_RAW(object)
 
         if ((argc == 1) || IsNil(ARG(1))) {
                 Value class = ARGx(0, VALUE_CLASS);
-                obj = NewInstance(class.class);
+                obj = RawObject(class.class);
         } else {
                 Value class = ARGx(0, VALUE_CLASS);
                 Value old   = ARGx(1, VALUE_OBJECT);

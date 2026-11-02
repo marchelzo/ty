@@ -1,11 +1,13 @@
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+#include <stdarg.h>
 #include <string.h>
 #include <time.h>
 
 #include "ty.h"
 #include "chrono.h"
+#include "tz.h"
 #include "lex.h"
 #include "value.h"
 #include "vm.h"
@@ -233,67 +235,364 @@ ShowScaled(Ty *ty, byte_vector *buf, i128 ns, i64 u, int prec, bool point)
         }
 }
 
-void
-ChronoStrftime(Ty *ty, byte_vector *buf, char const *s, usize n, i128 ns, i64 clk)
+static char const *const Months[] = {
+        "January", "February", "March",     "April",   "May",      "June",
+        "July",    "August",   "September", "October", "November", "December"
+};
+
+static char const *const Weekdays[] = {
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+};
+
+static struct {
+        char        c;
+        char const *s;
+} const Composites[] = {
+        { 'F', "%+Y-%m-%d"               },
+        { 'T', "%H:%M:%S"                },
+        { 'D', "%m/%d/%y"                },
+        { 'R', "%H:%M"                   },
+        { 'r', "%I:%M:%S %p"             },
+        { 'c', "%a %b %e %H:%M:%S %Y"    },
+        { 'x', "%m/%d/%y"                },
+        { 'X', "%H:%M:%S"                },
+        { '+', "%a %b %e %H:%M:%S %Z %Y" }
+};
+
+static struct {
+        char const *name;
+        i32         offset;
+} const Rfc2822[] = {
+        { "UT",  0      }, { "UTC", 0      }, { "GMT", 0      }, { "Z",   0      },
+        { "EST", -18000 }, { "EDT", -14400 }, { "CST", -21600 }, { "CDT", -18000 },
+        { "MST", -25200 }, { "MDT", -21600 }, { "PST", -28800 }, { "PDT", -25200 }
+};
+
+static char const DateFormat[] = "%a %b %e %I:%M:%S %p %Z %Y";
+
+static char const *
+Composite(char c)
 {
-        byte_vector     f   = {0};
-        struct tm       tm  = {0};
-        struct timespec ts  = ChronoTimespec(ns);
-        struct tm      *ok  = IsWallClock(clk) ? localtime_r(&ts.tv_sec, &tm)
-                                               : gmtime_r(&ts.tv_sec, &tm);
-        char            digits[41];
-        char           *out = TY_TMP();
-        usize           r;
-
-        if (ok == NULL) {
-                zP("strftime(): %ss is out of range", ChronoDigits(digits, ns / TY_S));
-        }
-
-        ty_snprintf(digits, sizeof digits, "%09ld", (long)ts.tv_nsec);
-
-        for (usize i = 0; i < n; ++i) {
-                usize j = i + 1;
-                int   w = 0;
-
-                if (s[i] != '%') {
-                        svP(f, s[i]);
-                        continue;
-                }
-
-                while (j < n && isdigit((u8)s[j])) {
-                        w  = 10 * min(w, 99) + (s[j] - '0');
-                        j += 1;
-                }
-
-                if (j < n && s[j] == 'N') {
-                        svPn(f, digits, (w == 0 || w > 9) ? 9 : w);
-                        i = j;
-                } else if (j < n) {
-                        svPn(f, s + i, j - i + 1);
-                        i = j;
-                } else {
-                        svPn(f, s + i, j - i);
-                        i = j - 1;
+        for (int i = 0; i < countof(Composites); ++i) {
+                if (Composites[i].c == c) {
+                        return Composites[i].s;
                 }
         }
 
-        svP(f, '\0');
+        return NULL;
+}
 
-        r = strftime(out, TY_TMP_N, vv(f), &tm);
+static int
+Weekday(i64 days)
+{
+        return (int)ChronoFloorMod(days + 3, 7) + 1;
+}
 
-        svPn(*buf, out, r);
+static int
+YearDay(Civil const *c)
+{
+        return (int)(c->days - ChronoDays(c->year, 1, 1)) + 1;
+}
+
+static int
+IsoWeek(i64 days, i64 *year)
+{
+        i64 const thursday = days + 4 - Weekday(days);
+        int       m;
+        int       d;
+
+        ChronoCivil(thursday, year, &m, &d);
+
+        return (int)((thursday - ChronoDays(*year, 1, 1)) / 7 + 1);
 }
 
 void
-ChronoShowText(Ty *ty, byte_vector *buf, i128 ns, i64 clk)
+ChronoCivilDate(Civil *c, i64 days)
 {
-        static char const DateFormat[] = "%a %b %e %I:%M:%S %p %Z %Y";
+        c->has  |= CIVIL_DATE;
+        c->days  = days;
 
-        if (IsWallClock(clk)) {
-                ChronoStrftime(ty, buf, DateFormat, sizeof DateFormat - 1, ns, clk);
-        } else {
-                ShowScaled(ty, buf, ns, TY_S, -1, true);
+        ChronoCivil(days, &c->year, &c->month, &c->day);
+}
+
+void
+ChronoCivilClock(Civil *c, i64 ns)
+{
+        c->has    |= CIVIL_TIME;
+        c->hour    = (int)(ns / TY_H);
+        c->minute  = (int)(ns / TY_M % 60);
+        c->second  = (int)(ns / TY_S % 60);
+        c->nsec    = (i32)(ns % TY_S);
+}
+
+i64
+ChronoEpochSeconds(i128 ns)
+{
+        i128 const lim = (i128)1 << 55;
+        i128 const sec = ns / TY_S - (ns % TY_S < 0);
+
+        return (i64)((sec > lim) ? lim : (sec < -lim) ? -lim : sec);
+}
+
+void
+ChronoCivilAt(Civil *c, i128 ns, TzZone const *zone)
+{
+        i64 const      sec   = ChronoEpochSeconds(ns);
+        TzLocal const *local = TzAt(zone, sec);
+        i64 const      wall  = sec + local->offset;
+
+        c->has     = CIVIL_ZONE;
+        c->instant = ns;
+        c->zone    = zone;
+        c->local   = local;
+
+        ChronoCivilDate(c, ChronoFloorDiv(wall, 86400));
+        ChronoCivilClock(c, ChronoFloorMod(wall, 86400) * TY_S + (i64)(ns - (i128)sec * TY_S));
+}
+
+typedef struct {
+        Ty          *ty;
+        byte_vector *buf;
+        Civil const *c;
+        char        *err;
+        usize        en;
+} Fmt;
+
+static bool
+Missing(Fmt *f, char conv, u8 part)
+{
+        ty_snprintf(
+                f->err,
+                f->en,
+                "%%%c needs a %s",
+                conv,
+                (part == CIVIL_DATE) ? "date"
+              : (part == CIVIL_TIME) ? "time of day"
+              :                        "time zone"
+        );
+
+        return false;
+}
+
+static void
+PutNumber(Fmt *f, i64 n, int width, char pad, bool expanded)
+{
+        Ty  *ty = f->ty;
+        char digits[24];
+        int  k  = ty_snprintf(digits, sizeof digits, "%"PRIu64, (n < 0) ? -(u64)n : (u64)n);
+
+        if (expanded && (n < 0 || n > 9999)) {
+                svP(*f->buf, (n < 0) ? '-' : '+');
+                width = max(width, 6);
+        } else if (n < 0) {
+                svP(*f->buf, '-');
         }
+
+        for (int i = k; pad != '\0' && i < width; ++i) {
+                svP(*f->buf, pad);
+        }
+
+        svPn(*f->buf, digits, k);
+}
+
+static void
+PutText(Fmt *f, char const *s, usize n, bool upper, int width)
+{
+        Ty *ty = f->ty;
+
+        for (int i = (int)n; i < width; ++i) {
+                svP(*f->buf, ' ');
+        }
+
+        for (usize i = 0; i < n; ++i) {
+                svP(*f->buf, upper ? toupper((u8)s[i]) : s[i]);
+        }
+}
+
+static void
+PutFraction(Fmt *f, char conv, bool dot, int width)
+{
+        Ty  *ty = f->ty;
+        char digits[16];
+        int  k  = (width > 0) ? min(width, 9) : 9;
+
+        ty_snprintf(digits, sizeof digits, "%09d", (int)f->c->nsec);
+
+        while (conv == 'f' && width < 0 && k > 0 && digits[k - 1] == '0') {
+                k -= 1;
+        }
+
+        if (dot && k > 0) {
+                svP(*f->buf, '.');
+        }
+
+        if (k > 0) {
+                svPn(*f->buf, digits, k);
+        } else if (!dot) {
+                svP(*f->buf, '0');
+        }
+}
+
+static int
+OffsetText(char out[static 16], i32 off, int colons)
+{
+        i32 const   a   = (off < 0) ? -off : off;
+        int const   m   = a / 60 % 60;
+        int const   s   = a % 60;
+        char const *sep = (colons > 0) ? ":" : "";
+        int         k   = ty_snprintf(out, 16, "%c%02d", (off < 0) ? '-' : '+', a / 3600);
+
+        if (colons != 3 || m != 0 || s != 0) {
+                k += ty_snprintf(out + k, 16 - k, "%s%02d", sep, m);
+        }
+
+        if (colons == 2 || s != 0) {
+                k += ty_snprintf(out + k, 16 - k, "%s%02d", sep, s);
+        }
+
+        return k;
+}
+
+static bool
+Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
+{
+        Ty          *ty   = f->ty;
+        Civil const *c    = f->c;
+        char const  *text = NULL;
+        usize        tn   = 0;
+        char         tmp[48];
+        i64          n    = 0;
+        int          w    = 2;
+        char         pad  = '0';
+        i64          iso;
+
+        if ((text = Composite(conv)) != NULL) {
+                return ChronoFormatCivil(ty, f->buf, text, strlen(text), c, f->err, f->en);
+        }
+
+        if (strchr("YCyGgmdejuwVUWaAbhB", conv) != NULL && !(c->has & CIVIL_DATE)) {
+                return Missing(f, conv, CIVIL_DATE);
+        }
+
+        if (strchr("HkIlMSNfpP", conv) != NULL && !(c->has & CIVIL_TIME)) {
+                return Missing(f, conv, CIVIL_TIME);
+        }
+
+        if (strchr("sZQz", conv) != NULL && !(c->has & CIVIL_ZONE)) {
+                return Missing(f, conv, CIVIL_ZONE);
+        }
+
+        switch (conv) {
+        case 'Y': n = c->year;                                        w = 4;     break;
+        case 'C': n = ChronoFloorDiv(c->year, 100);                              break;
+        case 'y': n = ChronoFloorMod(c->year, 100);                              break;
+        case 'G': IsoWeek(c->days, &n);                               w = 4;     break;
+        case 'g': IsoWeek(c->days, &iso); n = ChronoFloorMod(iso, 100);          break;
+        case 'V': n = IsoWeek(c->days, &iso);                                    break;
+        case 'm': n = c->month;                                                  break;
+        case 'd': n = c->day;                                                    break;
+        case 'e': n = c->day;                                         pad = ' '; break;
+        case 'j': n = YearDay(c);                                     w = 3;     break;
+        case 'u': n = Weekday(c->days);                               w = 1;     break;
+        case 'w': n = Weekday(c->days) % 7;                           w = 1;     break;
+        case 'U': n = (YearDay(c) + 6 - Weekday(c->days) % 7) / 7;               break;
+        case 'W': n = (YearDay(c) + 6 - (Weekday(c->days) + 6) % 7) / 7;        break;
+        case 'H': n = c->hour;                                                   break;
+        case 'k': n = c->hour;                                        pad = ' '; break;
+        case 'I': n = (c->hour + 11) % 12 + 1;                                   break;
+        case 'l': n = (c->hour + 11) % 12 + 1;                        pad = ' '; break;
+        case 'M': n = c->minute;                                                 break;
+        case 'S': n = c->second;                                                 break;
+
+        case 'N':
+        case 'f':
+                PutFraction(f, conv, dot, width);
+                return true;
+
+        case 's':
+                text = ChronoDigits(tmp, ChronoEpochSeconds(c->instant));
+                tn   = strlen(text);
+                break;
+
+        case 'a': text = Weekdays[Weekday(c->days) - 1]; tn = 3;                    break;
+        case 'A': text = Weekdays[Weekday(c->days) - 1]; tn = strlen(text);         break;
+        case 'b':
+        case 'h': text = Months[c->month - 1];           tn = 3;                    break;
+        case 'B': text = Months[c->month - 1];           tn = strlen(text);         break;
+        case 'p': text = (c->hour < 12) ? "AM" : "PM";   tn = 2;                    break;
+        case 'P': text = (c->hour < 12) ? "am" : "pm";   tn = 2;                    break;
+        case 'Z': text = c->local->abbrev;               tn = strlen(text);         break;
+        case 'z': text = tmp;                            tn = OffsetText(tmp, c->local->offset, colons); break;
+        case 'n': text = "\n";                           tn = 1;                    break;
+        case 't': text = "\t";                           tn = 1;                    break;
+        case '%': text = "%";                            tn = 1;                    break;
+
+        case 'Q':
+                text = (c->zone != NULL) ? TzName(c->zone) : tmp;
+                tn   = (c->zone != NULL) ? strlen(text) : (usize)OffsetText(tmp, c->local->offset, 1);
+                break;
+
+        default:
+                ty_snprintf(f->err, f->en, "unknown format directive: %%%c", conv);
+                return false;
+        }
+
+        if (text != NULL) {
+                PutText(f, text, tn, flag == '^', width);
+                return true;
+        }
+
+        pad = (flag == '-') ? '\0'
+            : (flag == '_') ? ' '
+            : (flag == '0') ? '0'
+            :                 pad;
+
+        PutNumber(f, n, (width >= 0) ? width : w, pad, flag == '+');
+
+        return true;
+}
+
+bool
+ChronoFormatCivil(Ty *ty, byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en)
+{
+        Fmt         f   = { ty, buf, c, err, en };
+        char const *end = s + n;
+
+        while (s < end) {
+                if (*s != '%') {
+                        svP(*buf, *s++);
+                        continue;
+                }
+
+                char const *start  = s++;
+                char        flag   = (s < end && *s != '\0' && strchr("-_0^+", *s) != NULL) ? *s++ : '\0';
+                bool        dot    = (s < end && *s == '.');
+                int         width  = -1;
+                int         colons = 0;
+
+                s += dot;
+
+                while (s < end && isdigit((u8)*s)) {
+                        width = 10 * max(width, 0) + (*s++ - '0');
+                        width = min(width, 256);
+                }
+
+                while (s < end && *s == ':' && colons < 3) {
+                        colons += 1;
+                        s      += 1;
+                }
+
+                if (s == end) {
+                        svPn(*buf, start, end - start);
+                        break;
+                }
+
+                if (!Directive(&f, flag, dot, width, colons, *s++)) {
+                        return false;
+                }
+        }
+
+        return true;
 }
 
 static int
@@ -320,38 +619,39 @@ FormatPrecision(char const **s, char const *end)
 }
 
 bool
-ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n)
+ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, TzZone const *zone, char *err, usize en)
 {
         char const *end  = s + n;
         u128        abs  = Magnitude(v->ns);
         i64         unit = 0;
         int         prec;
+        Civil       c    = {0};
+
+        if (v->type == VALUE_TIME) {
+                ChronoCivilAt(&c, v->ns, !IsWallClock(v->clk) ? TzUtc() : (zone != NULL) ? zone : TzSystem());
+        }
 
         if (v->type == VALUE_TIME && memchr(s, '%', n) != NULL) {
-                ChronoStrftime(ty, buf, s, n, v->ns, v->clk);
-                return true;
+                return ChronoFormatCivil(ty, buf, s, n, &c, err, en);
         }
 
         prec = FormatPrecision(&s, end);
 
-        if (prec == -2) {
-                return false;
+        if (prec == -2 || (v->type == VALUE_TIME && s != end)) {
+                goto BadSpec;
+        }
+
+        if (v->type == VALUE_TIME && prec == -1 && IsWallClock(v->clk)) {
+                return ChronoFormatCivil(ty, buf, DateFormat, sizeof DateFormat - 1, &c, err, en);
         }
 
         if (v->type == VALUE_TIME) {
-                if (s != end) {
-                        return false;
-                }
-                if (prec == -1) {
-                        ChronoShowText(ty, buf, v->ns, v->clk);
-                } else {
-                        ShowScaled(ty, buf, v->ns, TY_S, prec, true);
-                }
+                ShowScaled(ty, buf, v->ns, TY_S, prec, true);
                 return true;
         }
 
         if (s != end && ChronoUnit(s, end, &unit) != end - s) {
-                return false;
+                goto BadSpec;
         }
 
         if (unit == 0 && prec == -1) {
@@ -366,6 +666,601 @@ ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n)
         svPn(*buf, UnitName(unit), strlen(UnitName(unit)));
 
         return true;
+
+BadSpec:
+        ty_snprintf(err, en, "bad format spec for %s", VSC(v));
+        return false;
+}
+
+typedef struct {
+        char const *s;
+        char const *end;
+        CivilParse *p;
+        char       *err;
+        usize       en;
+} Scan;
+
+static bool
+SameText(char const *a, char const *b, usize n)
+{
+        for (usize i = 0; i < n; ++i) {
+                if (tolower((u8)a[i]) != tolower((u8)b[i])) {
+                        return false;
+                }
+        }
+
+        return true;
+}
+
+static bool
+ScanDigits(Scan *x, int lo, int hi, i64 *out)
+{
+        char const *p = x->s;
+        i64         n = 0;
+
+        while (p < x->end && p - x->s < hi && isdigit((u8)*p)) {
+                n = 10 * n + (*p++ - '0');
+        }
+
+        if (p - x->s < lo) {
+                return false;
+        }
+
+        x->s = p;
+        *out = n;
+
+        return true;
+}
+
+static bool
+Int(Scan *x, int lo, int hi, u32 flag, int *out)
+{
+        i64 n;
+
+        if (!ScanDigits(x, lo, hi, &n)) {
+                return false;
+        }
+
+        x->p->has |= flag;
+        *out       = (int)n;
+
+        return true;
+}
+
+static bool
+Year(Scan *x, u32 flag, i64 *out)
+{
+        bool const signed_ = (x->s < x->end) && (*x->s == '+' || *x->s == '-');
+        bool const neg     = signed_ && (*x->s == '-');
+        i64        n;
+
+        x->s += signed_;
+
+        if (!ScanDigits(x, 4, signed_ ? 6 : 4, &n)) {
+                return false;
+        }
+
+        x->p->has |= flag;
+        *out       = neg ? -n : n;
+
+        return true;
+}
+
+static bool
+Literal(Scan *x, char c)
+{
+        if (x->s < x->end && *x->s == c) {
+                x->s += 1;
+                return true;
+        }
+
+        return false;
+}
+
+static void
+Spaces(Scan *x)
+{
+        while (x->s < x->end && isspace((u8)*x->s)) {
+                x->s += 1;
+        }
+}
+
+static bool
+Name(Scan *x, char const *const *names, int count, int *out)
+{
+        usize const left = x->end - x->s;
+
+        for (int full = 1; full >= 0; --full) {
+                for (int i = 0; i < count; ++i) {
+                        usize const n = full ? strlen(names[i]) : 3;
+                        if (n <= left && SameText(x->s, names[i], n)) {
+                                x->s += n;
+                                *out  = i + 1;
+                                return true;
+                        }
+                }
+        }
+
+        return false;
+}
+
+static bool
+Fraction(Scan *x)
+{
+        char const *start = x->s;
+        i64         n;
+
+        if (!ScanDigits(x, 1, 9, &n)) {
+                return false;
+        }
+
+        for (isize k = x->s - start; k < 9; ++k) {
+                n *= 10;
+        }
+
+        while (x->s < x->end && isdigit((u8)*x->s)) {
+                x->s += 1;
+        }
+
+        x->p->has  |= PARSED_NSEC;
+        x->p->nsec  = (i32)n;
+
+        return true;
+}
+
+static bool
+Offset(Scan *x)
+{
+        CivilParse *p = x->p;
+        int         k;
+
+        if (x->s < x->end && (*x->s == 'Z' || *x->s == 'z')) {
+                x->s      += 1;
+                p->has    |= PARSED_OFFSET | PARSED_ABBREV;
+                p->offset  = 0;
+                memcpy(p->abbrev, "Z", 2);
+                return true;
+        }
+
+        if ((k = TzOffset(x->s, x->end - x->s, &p->offset)) == 0) {
+                return false;
+        }
+
+        x->s   += k;
+        p->has |= PARSED_OFFSET;
+
+        return true;
+}
+
+static bool
+Abbreviation(Scan *x)
+{
+        CivilParse *p = x->p;
+        char const *a = x->s;
+
+        while (x->s < x->end && x->s - a < 5 && isalpha((u8)*x->s)) {
+                x->s += 1;
+        }
+
+        usize const n = x->s - a;
+
+        for (int i = 0; n > 0 && i < countof(Rfc2822); ++i) {
+                if (strlen(Rfc2822[i].name) == n && SameText(a, Rfc2822[i].name, n)) {
+                        p->has    |= PARSED_OFFSET | PARSED_ABBREV;
+                        p->offset  = Rfc2822[i].offset;
+                        memcpy(p->abbrev, Rfc2822[i].name, n + 1);
+                        return true;
+                }
+        }
+
+        if (n > 0) {
+                ty_snprintf(x->err, x->en, "ambiguous time zone abbreviation '%.*s'", (int)n, a);
+        }
+
+        return false;
+}
+
+static bool
+ZoneId(Scan *x)
+{
+        CivilParse *p = x->p;
+        char const *a = x->s;
+        i32         off;
+        int         k;
+
+        if ((k = TzOffset(a, x->end - a, &off)) > 0) {
+                x->s += k;
+        } else {
+                while (
+                        (x->s < x->end)
+                     && (isalnum((u8)*x->s) || strchr("_/+-", *x->s) != NULL)
+                     && *x->s != '\0'
+                ) {
+                        x->s += 1;
+                }
+        }
+
+        if (x->s == a || !(isalpha((u8)*a) || *a == '+' || *a == '-')) {
+                return false;
+        }
+
+        p->has    |= PARSED_ZONE;
+        p->zone    = a;
+        p->zone_n  = x->s - a;
+
+        return true;
+}
+
+static bool
+Meridiem(Scan *x)
+{
+        CivilParse *p = x->p;
+        char const  c = (x->s < x->end) ? tolower((u8)*x->s) : '\0';
+
+        if (c != 'a' && c != 'p') {
+                return false;
+        }
+
+        x->s += 1;
+        Literal(x, '.');
+
+        if (x->s == x->end || tolower((u8)*x->s) != 'm') {
+                return false;
+        }
+
+        x->s += 1;
+        Literal(x, '.');
+
+        p->has |= PARSED_PM;
+        p->pm   = (c == 'p');
+
+        return true;
+}
+
+static bool
+Epoch(Scan *x)
+{
+        CivilParse *p   = x->p;
+        bool const  neg = Literal(x, '-');
+
+        if (!neg) {
+                Literal(x, '+');
+        }
+
+        if (!ScanDigits(x, 1, 18, &p->epoch)) {
+                return false;
+        }
+
+        p->epoch = neg ? -p->epoch : p->epoch;
+        p->has  |= PARSED_EPOCH;
+
+        return true;
+}
+
+static bool
+Pattern(Scan *x, char const *f, char const *fend);
+
+static bool
+Field(Scan *x, bool dot, char conv)
+{
+        CivilParse *p = x->p;
+        char const *composite;
+        int         n;
+
+        if ((composite = Composite(conv)) != NULL) {
+                return Pattern(x, composite, composite + strlen(composite));
+        }
+
+        switch (conv) {
+        case 'Y': return Year(x, PARSED_YEAR, &p->year);
+        case 'G': return Year(x, PARSED_ISO_YEAR, &p->iso_year);
+        case 'm': return Int(x, 1, 2, PARSED_MONTH,    &p->month);
+        case 'd': return Int(x, 1, 2, PARSED_DAY,      &p->day);
+        case 'j': return Int(x, 1, 3, PARSED_YDAY,     &p->yday);
+        case 'V': return Int(x, 1, 2, PARSED_ISO_WEEK, &p->iso_week);
+        case 'H': return Int(x, 1, 2, PARSED_HOUR,     &p->hour);
+        case 'I': return Int(x, 1, 2, PARSED_HOUR12,   &p->hour);
+        case 'M': return Int(x, 1, 2, PARSED_MINUTE,   &p->minute);
+        case 'S': return Int(x, 1, 2, PARSED_SECOND,   &p->second);
+        case 'e': Literal(x, ' '); return Int(x, 1, 2, PARSED_DAY,    &p->day);
+        case 'k': Literal(x, ' '); return Int(x, 1, 2, PARSED_HOUR,   &p->hour);
+        case 'l': Literal(x, ' '); return Int(x, 1, 2, PARSED_HOUR12, &p->hour);
+
+        case 'y':
+                if (!Int(x, 2, 2, PARSED_YEAR, &n)) {
+                        return false;
+                }
+                p->year = n + ((n < 69) ? 2000 : 1900);
+                return true;
+
+        case 'u':
+                return Int(x, 1, 1, PARSED_WDAY, &p->wday) && p->wday >= 1 && p->wday <= 7;
+
+        case 'w':
+                if (!Int(x, 1, 1, PARSED_WDAY, &p->wday) || p->wday > 6) {
+                        return false;
+                }
+                p->wday += (p->wday == 0) * 7;
+                return true;
+
+        case 'N':
+        case 'f':
+                if (dot && !Literal(x, '.')) {
+                        return true;
+                }
+                return Fraction(x);
+
+        case 's':
+                return Epoch(x);
+
+        case 'a':
+        case 'A':
+                p->has |= PARSED_WDAY;
+                return Name(x, Weekdays, countof(Weekdays), &p->wday);
+
+        case 'b':
+        case 'h':
+        case 'B':
+                p->has |= PARSED_MONTH;
+                return Name(x, Months, countof(Months), &p->month);
+
+        case 'p':
+        case 'P': return Meridiem(x);
+        case 'z': return Offset(x);
+        case 'Z': return Abbreviation(x);
+        case 'Q': return ZoneId(x);
+        case 'n':
+        case 't': Spaces(x); return true;
+        case '%': return Literal(x, '%');
+
+        default:
+                ty_snprintf(x->err, x->en, "%%%c cannot be parsed", conv);
+                return false;
+        }
+}
+
+static bool
+Pattern(Scan *x, char const *f, char const *fend)
+{
+        while (f < fend) {
+                if (isspace((u8)*f)) {
+                        while (f < fend && isspace((u8)*f)) {
+                                f += 1;
+                        }
+                        Spaces(x);
+                        continue;
+                }
+
+                if (*f != '%') {
+                        if (!Literal(x, *f++)) {
+                                return false;
+                        }
+                        continue;
+                }
+
+                f += 1;
+                f += (f < fend && *f != '\0' && strchr("-_0^+", *f) != NULL);
+
+                bool const dot = (f < fend && *f == '.');
+
+                f += dot;
+
+                while (f < fend && (isdigit((u8)*f) || *f == ':')) {
+                        f += 1;
+                }
+
+                if (f == fend || !Field(x, dot, *f++)) {
+                        return false;
+                }
+        }
+
+        return true;
+}
+
+static bool
+IsoClock(Scan *x)
+{
+        CivilParse *p = x->p;
+
+        if (
+                !Int(x, 2, 2, PARSED_HOUR, &p->hour)
+             || !Literal(x, ':')
+             || !Int(x, 2, 2, PARSED_MINUTE, &p->minute)
+        ) {
+                return false;
+        }
+
+        if (Literal(x, ':')) {
+                if (!Int(x, 2, 2, PARSED_SECOND, &p->second)) {
+                        return false;
+                }
+                if ((Literal(x, '.') || Literal(x, ',')) && !Fraction(x)) {
+                        return false;
+                }
+        }
+
+        return true;
+}
+
+static bool
+Iso(Scan *x)
+{
+        CivilParse *p = x->p;
+        char const *s = x->s;
+        isize const n = x->end - s;
+
+        bool const date = (n >= 5 && (s[0] == '+' || s[0] == '-'))
+                       || (n >= 5 && isdigit((u8)s[0]) && s[4] == '-');
+
+        if (date) {
+                if (
+                        !Year(x, PARSED_YEAR, &p->year)
+                     || !Literal(x, '-')
+                     || !Int(x, 2, 2, PARSED_MONTH, &p->month)
+                     || !Literal(x, '-')
+                     || !Int(x, 2, 2, PARSED_DAY, &p->day)
+                ) {
+                        return false;
+                }
+                if (
+                        (Literal(x, 'T') || Literal(x, 't') || Literal(x, ' '))
+                     && !IsoClock(x)
+                ) {
+                        return false;
+                }
+        } else {
+                if (!Literal(x, 'T')) {
+                        Literal(x, 't');
+                }
+                if (!IsoClock(x)) {
+                        return false;
+                }
+        }
+
+        if (x->s < x->end && *x->s != '[' && !Offset(x)) {
+                return false;
+        }
+
+        while (Literal(x, '[')) {
+                Literal(x, '!');
+                char const *a = x->s;
+                char const *b = memchr(a, ']', x->end - a);
+                if (b == NULL || b == a) {
+                        return false;
+                }
+                if (!(p->has & PARSED_ZONE) && memchr(a, '=', b - a) == NULL) {
+                        p->has    |= PARSED_ZONE;
+                        p->zone    = a;
+                        p->zone_n  = b - a;
+                }
+                x->s = b + 1;
+        }
+
+        return true;
+}
+
+static bool
+Invalid(Scan *x, char const *what, i64 v, int lo, int hi)
+{
+        ty_snprintf(x->err, x->en, "%s must be in %d..%d, got %"PRIi64, what, lo, hi, v);
+        return false;
+}
+
+static bool
+SettleParse(Scan *x)
+{
+        CivilParse *p = x->p;
+        i64         days;
+        int         n;
+
+        if (p->has & PARSED_HOUR12) {
+                if (p->hour < 1 || p->hour > 12) {
+                        return Invalid(x, "hour", p->hour, 1, 12);
+                }
+                p->hour = p->hour % 12 + ((p->has & PARSED_PM) && p->pm) * 12;
+                p->has |= PARSED_HOUR;
+        }
+
+        if (p->has & PARSED_EPOCH) {
+                i64 const wall = p->epoch + ((p->has & PARSED_OFFSET) ? p->offset : 0);
+                ChronoCivil(ChronoFloorDiv(wall, 86400), &p->year, &p->month, &p->day);
+                n          = (int)ChronoFloorMod(wall, 86400);
+                p->hour    = n / 3600;
+                p->minute  = n / 60 % 60;
+                p->second  = n % 60;
+                p->has    |= PARSED_YEAR | PARSED_MONTH | PARSED_DAY | PARSED_HOUR | PARSED_MINUTE | PARSED_SECOND;
+                if (!(p->has & PARSED_OFFSET)) {
+                        p->has    |= PARSED_OFFSET | PARSED_ABBREV;
+                        p->offset  = 0;
+                        memcpy(p->abbrev, "UTC", 4);
+                }
+        } else if ((p->has & PARSED_ISO_YEAR) && (p->has & PARSED_ISO_WEEK)) {
+                i64 year;
+                int const wday  = (p->has & PARSED_WDAY) ? p->wday : 1;
+                int const weeks = IsoWeek(ChronoDays(p->iso_year, 12, 28), &year);
+                if (p->iso_week < 1 || p->iso_week > weeks) {
+                        return Invalid(x, "ISO week", p->iso_week, 1, weeks);
+                }
+                days = ChronoDays(p->iso_year, 1, 4);
+                days += (p->iso_week - 1) * 7 + wday - Weekday(days);
+                ChronoCivil(days, &p->year, &p->month, &p->day);
+                p->has |= PARSED_YEAR | PARSED_MONTH | PARSED_DAY;
+        } else if ((p->has & PARSED_YEAR) && (p->has & PARSED_YDAY) && !(p->has & PARSED_DAY)) {
+                n = 365 + ChronoLeap(p->year);
+                if (p->yday < 1 || p->yday > n) {
+                        return Invalid(x, "day of year", p->yday, 1, n);
+                }
+                ChronoCivil(ChronoDays(p->year, 1, 1) + p->yday - 1, &p->year, &p->month, &p->day);
+                p->has |= PARSED_MONTH | PARSED_DAY;
+        }
+
+        if ((p->has & PARSED_MONTH) && (p->month < 1 || p->month > 12)) {
+                return Invalid(x, "month", p->month, 1, 12);
+        }
+
+        if ((p->has & PARSED_YEAR) && (p->has & PARSED_MONTH) && (p->has & PARSED_DAY)) {
+                n = ChronoMonthLength(p->year, p->month);
+                if (p->day < 1 || p->day > n) {
+                        return Invalid(x, "day", p->day, 1, n);
+                }
+                days = ChronoDays(p->year, p->month, p->day);
+                if ((p->has & PARSED_WDAY) && p->wday != Weekday(days)) {
+                        ty_snprintf(
+                                x->err,
+                                x->en,
+                                "%04"PRIi64"-%02d-%02d is a %s, not a %s",
+                                p->year,
+                                p->month,
+                                p->day,
+                                Weekdays[Weekday(days) - 1],
+                                Weekdays[p->wday - 1]
+                        );
+                        return false;
+                }
+                p->wday  = Weekday(days);
+                p->yday  = (int)(days - ChronoDays(p->year, 1, 1)) + 1;
+                p->has  |= PARSED_WDAY | PARSED_YDAY;
+        }
+
+        if ((p->has & PARSED_HOUR) && p->hour > 23) {
+                return Invalid(x, "hour", p->hour, 0, 23);
+        }
+
+        if ((p->has & PARSED_MINUTE) && p->minute > 59) {
+                return Invalid(x, "minute", p->minute, 0, 59);
+        }
+
+        if ((p->has & PARSED_SECOND) && p->second > 60) {
+                return Invalid(x, "second", p->second, 0, 60);
+        }
+
+        return true;
+}
+
+bool
+ChronoStrptime(char const *s, usize n, char const *f, usize fn, CivilParse *p, char *err, usize en)
+{
+        Scan x = { s, s + n, p, err, en };
+
+        *p     = (CivilParse) {0};
+        err[0] = '\0';
+
+        if (f == NULL) {
+                if (!Iso(&x) || x.s != x.end) {
+                        return false;
+                }
+        } else {
+                Spaces(&x);
+                if (!Pattern(&x, f, f + fn)) {
+                        return false;
+                }
+                Spaces(&x);
+                if (x.s != x.end) {
+                        return false;
+                }
+        }
+
+        return SettleParse(&x);
 }
 
 static ChronoStatus
@@ -610,6 +1505,21 @@ ChronoInt(Ty *ty, i128 ns)
         }
 
         return (i64)ns;
+}
+
+noreturn void
+ChronoValueError(Ty *ty, char const *fmt, ...)
+{
+        char    msg[512];
+        va_list ap;
+        Value   exc;
+
+        va_start(ap, fmt);
+        ty_vsnprintf(msg, sizeof msg, fmt, ap);
+        va_end(ap);
+
+        exc = NewInstance(CLASS_VALUE_ERROR, vSsz(msg));
+        vmE(&exc);
 }
 
 static noreturn void

@@ -1,0 +1,34 @@
+import ink
+import ink.datepicker (DatePicker)
+import date (Date)
+
+class PickerApp < ink.Component {
+    picked: Date = Date(2024, 1, 31)
+
+    render() {
+        <DatePicker value=picked on-change=(d -> do { picked = d }) />
+    }
+}
+
+pub fn keys-move-by-days-weeks-and-months() {
+    let app = PickerApp()
+    let h   = ink.TestHarness(app, cols=30, rows=12)
+    let $dp = h.find(DatePicker) or throw 'no DatePicker'
+
+    h.focus!(dp)
+    assert(h.plain-text.contains?('January 2024'))
+
+    h.right()
+    assert(app.picked == Date(2024, 2, 1))
+
+    h.down()
+    assert(app.picked == Date(2024, 2, 8))
+
+    h.left()
+    h.up()
+    assert(app.picked == Date(2024, 1, 31))
+
+    h.pagedown()
+    assert(app.picked == Date(2024, 2, 29))
+    assert(h.plain-text.contains?('February 2024'))
+}

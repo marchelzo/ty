@@ -1,5 +1,5 @@
 import duckdb
-import date (PlainDate, PlainTime, PlainDateTime, Instant, Duration)
+import date (Date, TimeOfDay, DateTime, Zoned, Period, UTC)
 import path (Path)
 import time
 
@@ -89,21 +89,23 @@ pub fn temporal-types() {
     assert("{row.0}" == '2020-02-29')
     assert("{row.1}" == '12:34:56.789012')
     assert("{row.2}" == '2021-03-04T05:06:07.123456')
-    assert(row.3.epoch-seconds == 1)
-    assert("{row.4}" == 'P14M3DT1H30M')
+    assert(row.3 == time::UNIX_EPOCH + 1s)
+    assert("{row.4}" == 'P1Y2M3DT1H30M')
+    assert(row.4 == Period(years: 1, months: 2, days: 3, time: 90m))
 }
 
 pub fn temporal-parameters() {
     let con = duckdb.connect()
     let row: _ = con.execute(
-        "SELECT ?::VARCHAR, ?::VARCHAR, ?::VARCHAR, epoch(?), ?::VARCHAR",
-        PlainDate(1999, 12, 31),
-        PlainTime(23, 59, 58, 500),
-        PlainDateTime(2000, 1, 2, 3, 4, 5),
-        Instant.from-epoch-seconds(86_400),
-        Duration(months: 1, days: 2, hours: 3)
+        "SELECT ?::VARCHAR, ?::VARCHAR, ?::VARCHAR, epoch(?), epoch(?), ?::VARCHAR",
+        Date(1999, 12, 31),
+        TimeOfDay(23, 59, 58, 500_000_000),
+        DateTime(2000, 1, 2, 3, 4, 5),
+        Zoned(time::UNIX_EPOCH + 1d, UTC),
+        time::UNIX_EPOCH + 2d,
+        Period(months: 1, days: 2, time: 3h)
     ).fetchone()
-    assert(row == ('1999-12-31', '23:59:58.5', '2000-01-02 03:04:05', 86400.0, '1 month 2 days 03:00:00'))
+    assert(row == ('1999-12-31', '23:59:58.5', '2000-01-02 03:04:05', 86400.0, 172800.0, '1 month 2 days 03:00:00'))
 }
 
 pub fn builtin-time-parameters() {

@@ -1,0 +1,93 @@
+import time
+import ty.test (assert-throws)
+
+let T = Time(time.CLOCK_REALTIME, 1_709_640_489_012_345_678)
+
+pub fn zone-names() {
+    assert(time.zone('UTC') == 'UTC' && time.zone('Z') == 'UTC')
+    assert(time.zone('+0530') == '+05:30' && time.zone('-08') == '-08:00')
+    assert(time.zone('+01:02:03') == '+01:02:03')
+    assert(time.zone('EST5EDT,M3.2.0,M11.1.0') == 'EST5EDT,M3.2.0,M11.1.0')
+    assert(time.zone('Mars/Olympus_Mons') == nil && time.zone('../etc/passwd') == nil)
+    assert(time.zone('+24:00') == nil && time.zone('') == nil)
+    assert(time.zone() :: String)
+}
+
+pub fn offsets-and-broken-down-times() {
+    assert(time.utc-offset(T, '+05:45') == 5h + 45m)
+    assert(time.utc-offset(T, 'EST5EDT4,M3.2.0,M11.1.0') == -5h)
+    let tm = time.zonetime(T, '-05:00')!
+    assert((tm.year, tm.mon, tm.mday, tm.hour, tm.min, tm.sec, tm.nsec) == (124, 2, 5, 7, 8, 9, 12_345_678))
+    assert((tm.wday, tm.yday, tm.gmtoff, tm.tz) == (2, 64, -18000, '-05:00'))
+    assert(time.zonetime(T, 'Mars/Olympus_Mons') == nil)
+    assert(time.gmtime(T).zone == 'UTC' && time.gmtime(T).hour == 12)
+    assert-throws(time.utc-offset(T, 'Mars/Olympus_Mons'), ValueError, /unknown time zone/)
+}
+
+pub fn tm-round-trips() {
+    for zone in ['UTC', '+05:45', 'EST5EDT,M3.2.0,M11.1.0'] {
+        assert(time.time(time.zonetime(T, zone)!) == T)
+    }
+    assert(time.time(time.localtime(T)) == T)
+    assert(time.time({year: 124, mon: 2, mday: 5, hour: 7}, zone: '-05:00') == T - (T - time::UNIX_EPOCH) % 1h)
+    assert(time.time({year: 124, mon: 14, mday: 0}, utc: true) == time.time({year: 125, mon: 1, mday: 28}, utc: true))
+}
+
+pub fn formatting() {
+    let f = (spec: String) -> time.format(T, spec, '-05:00')
+    assert(f('%F %T %z %:z %::z %:::z') == '2024-03-05 07:08:09 -0500 -05:00 -05:00:00 -05')
+    assert(f('%N|%3N|%6f|%f|%.f|%.3f') == '012345678|012|012345|012345678|.012345678|.012')
+    assert(f('%a %A %b %B %h %p %P %I %l %e %j %u %w %V %G %U %W') == 'Tue Tuesday Mar March Mar AM am 07  7  5 065 2 2 10 2024 09 10')
+    assert(f('%s %Q %Z %% %-d %_m %^a %10A|') == '1709640489 -05:00 -05:00 % 5  3 TUE    Tuesday|')
+    assert(time.strftime('%Z %z', time.zonetime(T, 'Asia/Tokyo') ?? time.zonetime(T, '+09:00')!) in ['JST +0900', '+09:00 +0900'])
+    assert(time.strftime('%T %Z', {hour: 1, min: 2, sec: 3, gmtoff: 3600, zone: 'CET'}) == '01:02:03 CET')
+    assert("{T:%F}" == time.format(T, '%F'))
+    assert(time.format-civil('%+Y|%F|%Y', -865_520) == '-000400|-000400-04-15|-0400')
+    assert(time.format-civil('%F', 2_932_897) == '+010000-01-01')
+    assert(time.format-civil('%T%.f', nil, int(14h + 30m + 120ms)) == '14:30:00.12')
+    assert-throws(time.format-civil('%H', 0), ValueError, /needs a time of day/)
+    assert-throws(time.format-civil('%z', 0, 0), ValueError, /needs a time zone/)
+    assert-throws(time.format(T, '%E'), ValueError, /unknown format directive/)
+}
+
+pub fn strict-parsing() {
+    let tm = time.strptime('Tue, 05 Mar 2024 14:00:00 GMT', '%a, %d %b %Y %H:%M:%S %Z')
+    assert((tm.year, tm.mon, tm.mday, tm.hour, tm.gmtoff, tm.zone) == (124, 2, 5, 14, 0, 'GMT'))
+    assert(time.time(tm) == time.time(tm, utc: true))
+    let partial = time.strptime('7:08 pm', '%I:%M %p')
+    assert(partial == {min: 8, hour: 19})
+    assert(time.strptime('2024-W10-2', '%G-W%V-%u').yday == 64)
+    assert(time.strptime('1709640489', '%s').?tz == nil && time.strptime('1709640489', '%s').zone == 'UTC')
+    assert-throws(time.strptime('garbage', '%Y-%m-%d'), ValueError, /does not match/)
+    assert-throws(time.strptime('2024-03-05 junk', '%Y-%m-%d'), ValueError, /does not match/)
+    assert-throws(time.strptime('2024-02-30', '%Y-%m-%d'), ValueError, /day must be in 1..29/)
+    assert-throws(time.strptime('Mon 2024-03-05', '%a %F'), ValueError, /Tuesday, not a Monday/)
+    assert-throws(time.strptime('07:08 JST', '%R %Z'), ValueError, /ambiguous/)
+}
+
+pub fn iso-parsing() {
+    let tm = time.strptime('2024-03-10T03:30:00,25-04:00[America/New_York][u-ca=iso8601]')
+    assert((tm.year, tm.mon, tm.mday, tm.hour, tm.min, tm.sec, tm.nsec) == (124, 2, 10, 3, 30, 0, 250_000_000))
+    assert((tm.gmtoff, tm.tz) == (-14400, 'America/New_York'))
+    assert(time.strptime('+012345-06-07').year == 12345 - 1900)
+    assert(time.strptime('T10:30').hour == 10 && time.strptime('10:30Z').zone == 'Z')
+    assert(time.strptime('2016-12-31T23:59:60Z').sec == 60)
+    for bad in ['2024-1-5', '2024-01-05T', '2024-01-05T10', '10:30:61', '2024-01-05[', '2024-01-05 10:00 junk'] {
+        assert-throws(time.strptime(bad), ValueError)
+    }
+}
+
+pub fn localizing-wall-times() {
+    let day  = 19792
+    let wall = (h: Int, m: Int) -> int(h * 1h + m * 1m)
+    let at   = (prefer: String) -> time.localize(day, wall(2, 30), 'EST5EDT,M3.2.0,M11.1.0', prefer)
+    assert(time.format(at('compatible'), '%T', 'UTC') == '07:30:00')
+    assert(time.format(at('earlier'), '%T', 'UTC') == '06:30:00')
+    assert(at('later') == at('compatible'))
+    assert-throws(at('reject'), ValueError, /does not exist/)
+    assert-throws(at('sideways'), ValueError, /disambiguation/)
+    let fold = (prefer: String) -> time.localize(day + 238, wall(1, 30), 'EST5EDT,M3.2.0,M11.1.0', prefer)
+    assert(fold('later') - fold('earlier') == 1h && fold('compatible') == fold('earlier'))
+    assert(time.localize(day + 238, wall(1, 30), 'EST5EDT,M3.2.0,M11.1.0', offset: -5h) == fold('later'))
+    assert-throws(fold('reject'), ValueError, /ambiguous/)
+}

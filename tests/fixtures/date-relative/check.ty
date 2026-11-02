@@ -1,6 +1,7 @@
-import date hiding (Duration)
+import date (..)
 import json
 import path (Path)
+import time
 
 use Case = {
     kind: String, zone: ?String, largest: String, parts: Int,
@@ -9,27 +10,45 @@ use Case = {
 
 use Cases = [Case]
 
-fn read-date(kind: String, value: String) -> RelativeDate {
+let UNITS = %{
+    'year':   YEAR,
+    'month':  MONTH,
+    'week':   WEEK,
+    'day':    DAY,
+    'hour':   1h,
+    'minute': 1m,
+    'second': 1s
+}
+
+fn read(kind: String, value: String) -> Moment {
     match kind {
-        'date'    => PlainDate.from(value),
-        'plain'   => PlainDateTime.from(value),
-        'zoned'   => ZonedDateTime.from(value),
-        'instant' => Instant(int(value)),
+        'date'    => Date.parse(value),
+        'plain'   => DateTime.parse(value),
+        'zoned'   => Zoned.parse(value),
+        'instant' => time::UNIX_EPOCH + (int(value, 10) ?? 0) * 1ns
     }
 }
 
 let cases = json.parse(Cases, Path(argv[1]).read-text())
-let failures = 0
-for test in cases {
-    let a = read-date(test.kind, test.a)
-    let b = read-date(test.kind, test.b)
-    let format = (x, y) -> relative(x, y, parts: test.parts,
-                                   largest-unit: test.largest, time-zone: test.zone)
-    let actual = (format(a, b), format(b, a))
-    if actual != (test.past, test.future) {
-        failures += 1
-        print((test, actual))
-    }
+
+fn outcome(case: Case) -> (String, String) {
+    let a    = read(case.kind, case.a)
+    let b    = read(case.kind, case.b)
+    let unit = UNITS[case.largest]!
+    let say  = (x, y) -> relative(x, y, case.parts, unit, case.zone)
+    (say(a, b), say(b, a))
 }
-assert(failures == 0, "{failures} of {#cases} Temporal cases failed")
+
+let failures = [
+    (case, actual)
+    for case in cases
+    for actual in [outcome(case)]
+    if actual != (case.past, case.future)
+]
+
+for failure in failures[;20] {
+    print(failure)
+}
+
+assert(!failures, "{#failures} of {#cases} Temporal cases failed")
 print("{#cases} Temporal cases passed in both directions")

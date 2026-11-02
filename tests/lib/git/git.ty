@@ -1,8 +1,9 @@
-import date (Instant, Now, ZonedDateTime)
+import date (now, Zoned)
 import git
 import os
 import path (Path)
 import sh (run)
+import time
 import ty
 
 const AUTHOR = git.Signature('Ty Git', 'ty@example.invalid', 1700000000, -240)
@@ -192,24 +193,24 @@ pub fn object-accessors() {
 pub fn commit-dates() {
     with path = Path.tempdir('ty-git') {
         let ^repo = repository(path)
-        let written = ZonedDateTime.from('2024-01-01T00:15:00+05:45[+05:45]')
-        let committed = ZonedDateTime.from('2024-01-01T02:30:00-03:30[-03:30]')
+        let written = Zoned.parse('2024-01-01T00:15:00+05:45[+05:45]')
+        let committed = Zoned.parse('2024-01-01T02:30:00-03:30[-03:30]')
         let author = git.Signature('Writer', 'writer@example.invalid', date: written)
         let committer = git.Signature('Editor', 'editor@example.invalid', committed)
         (path / 'a').write('dates\n')
         repo.add('a').commit('Dates', author: author, committer: committer)
         let commit = repo['HEAD']
-        let date: ZonedDateTime = commit.date
+        let date: Zoned = commit.date
 
         assert(date == committed && commit.committed-at == committed)
         assert(commit.authored-at == written && commit.author.date == written)
         assert(commit.committer.date == committed && date.hour == 2 && date.minute == 30)
-        assert(date.offset == '-03:30' && commit.authored-at.offset == '+05:45')
-        assert((date - commit.authored-at).total-seconds == 41400.0)
+        assert(date.offset == -(3h + 30m) && commit.authored-at.offset == 5h + 45m)
+        assert(date - commit.authored-at == 11h + 30m)
         assert(date.relative(commit.authored-at, parts: 2) == 'in 11 hours, 30 minutes')
-        assert(str(written.with-time-zone('UTC')) == '2023-12-31T18:30:00+00:00[UTC]')
-        let committed-iso = "{date.to-plain-date-time()}{date.offset}"
-        let authored-iso = "{written.to-plain-date-time()}{written.offset}"
+        assert(str(written.with-zone('UTC')) == '2023-12-31T18:30:00+00:00[UTC]')
+        let committed-iso = date.format('%FT%T%:z')
+        let authored-iso = written.format('%FT%T%:z')
         assert(committed-iso == cli(path, 'show', '-s', '--format=%cI'))
         assert(authored-iso == cli(path, 'show', '-s', '--format=%aI'))
         assert([*repo.log().map(&.date)] == [committed])
@@ -218,22 +219,22 @@ pub fn commit-dates() {
         assert((repo['dated'].tagger)!.date == written)
         assert(repo.blame('a')[1]!.author.date == written)
         let reflog = repo.reflog()[0].committer
-        assert(reflog.date.to-instant().epoch-seconds == reflog.seconds)
+        assert(reflog.date.instant == time::UNIX_EPOCH + reflog.seconds * 1s)
         repo.close()
         assert(date == committed && author.date == written)
     }
 }
 
 pub fn signature-dates() {
-    let now = git.Signature('Ty', 'ty@example.invalid')
-    assert(now.date.offset == Now.zoned-date-time-iso().offset)
-    let instant = Instant.from('1969-12-31T23:59:59.999999999Z')
+    let current = git.Signature('Ty', 'ty@example.invalid')
+    assert(current.date.offset == now().offset)
+    let instant = Zoned.parse('1969-12-31T23:59:59.999999999Z').instant
     let signature = git.Signature('Ty', 'ty@example.invalid', instant)
     assert(signature.seconds == -1 && signature.offset == 0)
     assert(str(signature.date) == '1969-12-31T23:59:59+00:00[+00:00]')
     let west = git.Signature('Ty', 'ty@example.invalid', 0, -30)
     assert(str(west.date) == '1969-12-31T23:30:00-00:30[-00:30]')
-    let unrepresentable = instant.to-zoned-date-time-iso('+00:00:30')
+    let unrepresentable = Zoned(instant, '+00:00:30')
     let error = try git.Signature('Ty', 'ty@example.invalid', unrepresentable)
                catch e: ValueError { e }
     assert(error :: ValueError)

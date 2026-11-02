@@ -1,2328 +1,1106 @@
-import time
-import path (Path)
+import time as chrono
+import ty
 
-fn __is-leap-year(y: Int) -> Bool {
+pub use Instant = Time[chrono::CLOCK_REALTIME]
+pub use Unit    = Period | TimeDelta
+pub use Moment  = Date | DateTime | Zoned | Instant
+
+use Civil = Date | TimeOfDay | DateTime | Zoned
+
+const EPOCH = chrono::UNIX_EPOCH
+
+const MONTHS = [
+    'January', 'February', 'March',     'April',   'May',      'June',
+    'July',    'August',   'September', 'October', 'November', 'December'
+]
+
+const UTC-NAMES = ['Z', 'UTC', 'GMT', 'UT']
+
+fn fdiv(n: Int, d: Int) -> Int {
+    let q = n / d
+    (q * d > n) ? q - 1 : q
+}
+
+fn fmod(n: Int, d: Int) -> Int {
+    n - fdiv(n, d) * d
+}
+
+fn tmod(x: TimeDelta, u: TimeDelta) -> TimeDelta {
+    let r = x % u
+    (r < 0s) ? r + u : r
+}
+
+fn tdiv(x: TimeDelta, u: TimeDelta) -> Int {
+    int((x - tmod(x, u)) / int(u))
+}
+
+fn floor-to(x: TimeDelta, u: TimeDelta) -> TimeDelta {
+    x - tmod(x, u)
+}
+
+fn ceil-to(x: TimeDelta, u: TimeDelta) -> TimeDelta {
+    let f = floor-to(x, u)
+    (f == x) ? f : f + u
+}
+
+fn round-to(x: TimeDelta, u: TimeDelta) -> TimeDelta {
+    let f = floor-to(x, u)
+    ((x - f) * 2 >= u) ? f + u : f
+}
+
+fn bounded(what: String, x: Int, lo: Int, hi: Int) -> Int {
+    (lo <= x && x <= hi) ? x : throw ValueError("{what} must be in {lo}..{hi}, got {x}")
+}
+
+fn decimal(s: String) -> Int {
+    int(s, 10) ?? throw ValueError("expected an integer, got '{s}'")
+}
+
+fn num(s: ?String) -> Int {
+    s ? decimal((s)!) : 0
+}
+
+fn nanos(digits: ?String) -> Int {
+    num(digits.?slice(0, 9).?rpad(9, '0'))
+}
+
+fn fraction(n: Int) -> String {
+    "{n:09}".sub(/0+$/, '')
+}
+
+fn whole-days(d: TimeDelta) -> Int {
+    (d % 1d == 0s) ? tdiv(d, 1d) : throw ValueError("{d} is not a whole number of days")
+}
+
+fn day-unit(u: TimeDelta) -> TimeDelta {
+    (u > 0s && 1d % u == 0s) ? u : throw ValueError("rounding unit must evenly divide a day, got {u}")
+}
+
+fn leap-year?(y: Int) -> Bool {
     y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
 }
 
-fn __days-in-month(year: Int, month: Int) -> Int {
-    match month {
-        1, 3, 5, 7, 8, 10, 12 => 31,
-        4, 6, 9, 11           => 30,
-        2                     => __is-leap-year(year) ? 29 : 28,
-        _                     => throw ValueError("invalid month: {month}")
+fn month-length(y: Int, m: Int) -> Int {
+    match m {
+        2           => leap-year?(y) ? 29 : 28,
+        4, 6, 9, 11 => 30,
+        _           => 31
     }
 }
 
-fn __days-in-year(y: Int) -> Int {
-    if __is-leap-year(y) {
-        366
-    } else {
-        365
-    }
-}
-
-fn __validate-date(year: Int, month: Int, day: Int) {
-    if month < 1 || month > 12 {
-        throw ValueError("month must be 1..12, got {month}")
-    }
-    let max = __days-in-month(year, month)
-    if day < 1 || day > max {
-        throw ValueError("day must be 1..{max} for {year}-{month:02}, got {day}")
-    }
-}
-
-fn __validate-time(hour: Int, minute: Int, second: Int, millisecond: Int, microsecond: Int, nanosecond: Int) {
-    if hour < 0 || hour > 23 { throw ValueError("hour must be 0..23, got {hour}") }
-    if minute < 0 || minute > 59 { throw ValueError("minute must be 0..59, got {minute}") }
-    if second < 0 || second > 59 { throw ValueError("second must be 0..59, got {second}") }
-    if millisecond < 0 || millisecond > 999 { throw ValueError("millisecond must be 0..999, got {millisecond}") }
-    if microsecond < 0 || microsecond > 999 { throw ValueError("microsecond must be 0..999, got {microsecond}") }
-    if nanosecond < 0 || nanosecond > 999 { throw ValueError("nanosecond must be 0..999, got {nanosecond}") }
-}
-
-fn __date-to-epoch-days(year: Int, month: Int, day: Int) -> Int {
-    let y = year
-    let m = month
-    y -= (m <= 2)
-    let era = ((y >= 0) ? y : y - 399) / 400
+fn days-from-civil(y: Int, m: Int, d: Int) -> Int {
+    let y   = y - int(m <= 2)
+    let era = fdiv(y, 400)
     let yoe = y - era * 400
-    let doy = (153 * (m + ((m > 2) ? -3 : 9)) + 2) / 5 + day - 1
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-    era * 146097 + doe - 719468
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
 }
 
-/* Convert epoch days back to (year, month, day) */
-fn __epoch-days-to-date(z: Int) -> (Int, Int, Int) {
-    let z = z + 719468
-    let era = (z >= 0 ? z : z - 146096) / 146097
+fn civil-from-days(n: Int) -> (Int, Int, Int) {
+    let z   = n + 719468
+    let era = fdiv(z, 146097)
     let doe = z - era * 146097
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-    let y = yoe + era * 400
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    let mp = (5 * doy + 2) / 153
-    let d = doy - (153 * mp + 2) / 5 + 1
-    let m = mp + (mp < 10 ? 3 : -9)
-    (y + (m <= 2 ? 1 : 0), m, d)
+    let mp  = (5 * doy + 2) / 153
+    let m   = (mp + 2) % 12 + 1
+    (yoe + era * 400 + int(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
 }
 
-fn __day-of-week(year: Int, month: Int, day: Int) -> Int {
-    let d = __date-to-epoch-days(year, month, day)
-    let dow = (d % 7 + 7) % 7
-    /* epoch was Thursday (4). We want Monday=1..Sunday=7 (ISO) */
-    let iso = (dow + 3) % 7 + 1
-    iso
-}
-
-fn __day-of-year(year: Int, month: Int, day: Int) -> Int {
-    let days = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
-    let d = days[month - 1] + day
-    if month > 2 && __is-leap-year(year) {
-        d += 1
-    }
+fn epoch-date(n: Int) -> Date {
+    let d = object(Date)
+    d.epoch-day = n
     d
 }
 
-fn __week-of-year(year: Int, month: Int, day: Int) -> Int {
-    let doy = __day-of-year(year, month, day)
-    let dow = __day-of-week(year, month, day)
-    let week = (doy - dow + 10) / 7
-    if week < 1 { return __weeks-in-week-year(year - 1) }
-    if week > __weeks-in-week-year(year) { return 1 }
-    week
+fn clock-of(d: TimeDelta) -> TimeOfDay {
+    let t = object(TimeOfDay)
+    t.since-midnight = Duration(int(tmod(d, 1d)))
+    t
 }
 
-fn __weeks-in-week-year(year: Int) -> Int {
-    let jan1 = __day-of-week(year, 1, 1)
-    (jan1 == 4 || (jan1 == 3 && __is-leap-year(year))) ? 53 : 52
+fn civil(d: Date, t: TimeOfDay) -> DateTime {
+    let dt = object(DateTime)
+
+    dt.date = d
+    dt.time = t
+
+    dt
 }
 
-fn __year-of-week(year: Int, month: Int, day: Int) -> Int {
-    let doy = __day-of-year(year, month, day)
-    let dow = __day-of-week(year, month, day)
-    let week = (doy - dow + 10) / 7
-    if week < 1 { year - 1 }
-    else if week > __weeks-in-week-year(year) { year + 1 }
-    else                                      { year     }
+fn shifted(d: Date, months: Int, days: Int) -> Date {
+    let (y, m, dd) = civil-from-days(d.epoch-day)
+    let n = y * 12 + m - 1 + months
+    let y = fdiv(n, 12)
+    let m = fmod(n, 12) + 1
+    epoch-date(days-from-civil(y, m, min(dd, month-length(y, m))) + days)
 }
 
-fn __pad2(n: Int) -> String { "{n:02}" }
-fn __pad3(n: Int) -> String { "{n:03}" }
-fn __pad4(n: Int) -> String {
-    if n >= 0 && n <= 9999 { "{n:04}" }
-    else if n >= 0 { "+{n:06}"    }
-    else           { "-{(-n):06}" }
+fn wall(dt: DateTime) -> TimeDelta {
+    dt.date.epoch-day * 1d + dt.time.since-midnight
 }
 
-fn __parse-int(s: String) -> Int {
-    int(s, 10) ?? throw ValueError("expected integer, got '{s}'")
+fn unwall(w: TimeDelta) -> DateTime {
+    civil(epoch-date(tdiv(w, 1d)), clock-of(w))
 }
 
-fn __unit-nanos(unit: String) -> Int {
-    match unit {
-        'hour', 'hours'             => 3600000000000,
-        'minute', 'minutes'         => 60000000000,
-        'second', 'seconds'         => 1000000000,
-        'millisecond', 'milliseconds' => 1000000,
-        'microsecond', 'microseconds' => 1000,
-        'nanosecond', 'nanoseconds' => 1,
-        _ => throw ValueError("invalid time unit: '{unit}'")
-    }
+fn offset-text(d: TimeDelta, colon: String = ':', full?: Bool = false) -> String {
+    let s    = abs(tdiv(d, 1s))
+    let sign = (d < 0s) ? '-' : '+'
+    let hm   = "{sign}{s / 3600:02}{colon}{s / 60 % 60:02}"
+    (full? || s % 60 != 0) ? "{hm}{colon}{s % 60:02}" : hm
 }
 
-fn __round-nanos(nanos: Int, unit-ns: Int, mode: String) -> Int {
-    match mode {
-        'halfExpand' => {
-            let half = unit-ns / 2
-            let rem = nanos % unit-ns
-            if rem < 0 {
-                rem += unit-ns
-                nanos -= unit-ns
-            }
-            if rem >= half {
-                nanos - rem + unit-ns
-            } else {
-                nanos - rem
-            }
-        },
-        'ceil'  => {
-            let rem = nanos % unit-ns
-            if rem > 0 { nanos - rem + unit-ns }
-            else if rem < 0 { nanos - rem }
-            else            { nanos       }
-        },
-        'floor' => {
-            let rem = nanos % unit-ns
-            if rem < 0 {
-                nanos - rem - unit-ns
-            } else {
-                nanos - rem
-            }
-        },
-        'trunc' => {
-            nanos - (nanos % unit-ns)
-        },
-        _ => throw ValueError("invalid rounding mode: '{mode}'")
-    }
-}
+pub class Period {
+    months: Int
+    days:   Int
+    time:   TimeDelta
 
-fn __parse-duration-string(s: String) -> Duration {
-    let str = s
-    let neg = false
-    if str.starts?('-') { neg = true; str = str[1;] }
-    else if str.starts?('+') { str = str[1;] }
-
-    if !str.starts?('P') && !str.starts?('p') {
-        throw ValueError("invalid duration string: '{s}'")
-    }
-    str = str[1;]
-
-    let years = 0
-    let months = 0
-    let weeks = 0
-    let days = 0
-    let hours = 0
-    let minutes = 0
-    let seconds = 0
-    let milliseconds = 0
-    let microseconds = 0
-    let nanoseconds = 0
-
-    let in-time = false
-    let num-str = ''
-
-    for c in str {
-        if c == 'T' || c == 't' {
-            in-time = true
-            continue
-        }
-
-        if (c >= '0' && c <= '9') || c == '.' {
-            num-str += c
-            continue
-        }
-
-        if #num-str == 0 {
-            throw ValueError("invalid duration string: '{s}'")
-        }
-
-        match c {
-            'Y', 'y' => { years = __parse-int(num-str) },
-            'W', 'w' => { weeks = __parse-int(num-str) },
-            'D', 'd' => { days = __parse-int(num-str)  },
-            'H', 'h' => { hours = __parse-int(num-str) },
-            'M', 'm' => {
-                if in-time { minutes = __parse-int(num-str) }
-                else       { months = __parse-int(num-str)  }
-            },
-            'S', 's' => {
-                if let $dot = num-str.search('.') {
-                    seconds = __parse-int(num-str[;dot])
-                    let frac = num-str[dot + 1;]
-                    while #frac < 9 {
-                        frac += '0'
-                    }
-                    frac = frac[;9]
-                    let frac-ns = __parse-int(frac)
-                    milliseconds = frac-ns / 1000000
-                    microseconds = (frac-ns % 1000000) / 1000
-                    nanoseconds = frac-ns % 1000
-                } else {
-                    seconds = __parse-int(num-str)
-                }
-            },
-            _ => throw ValueError("invalid duration string: '{s}'")
-        }
-        num-str = ''
+    init(years: Int = 0, months: Int = 0, weeks: Int = 0, days: Int = 0, time: TimeDelta = 0s) {
+        self.months = years * 12 + months
+        self.days   = weeks * 7 + days
+        self.time   = time
     }
 
-    let d = Duration(
-        years=years, months=months, weeks=weeks, days=days,
-        hours=hours, minutes=minutes, seconds=seconds,
-        milliseconds=milliseconds, microseconds=microseconds,
-        nanoseconds=nanoseconds
-    )
-    if neg {
-        d.negated()
-    } else {
-        d
-    }
-}
-
-/* ============================================================================
- * Smart parser — moment.js-style flexible date/time parsing
- * ============================================================================ */
-
-let __month-names = %{
-    'jan': 1,  'january': 1,
-    'feb': 2,  'february': 2,
-    'mar': 3,  'march': 3,
-    'apr': 4,  'april': 4,
-    'may': 5,
-    'jun': 6,  'june': 6,
-    'jul': 7,  'july': 7,
-    'aug': 8,  'august': 8,
-    'sep': 9,  'september': 9,
-    'oct': 10, 'october': 10,
-    'nov': 11, 'november': 11,
-    'dec': 12, 'december': 12
-}
-
-let __day-names = [
-    'monday', 'tuesday', 'wednesday', 'thursday',
-    'friday', 'saturday', 'sunday',
-    'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'
-]
-
-fn __parse-time-part(s: String) -> (Int, Int, Int, Int) {
-    /* Parse time string, returns (hour, minute, second, frac-nanos)
-     * Handles: 14:30, 14:30:45, 14:30:45.123, 2:30pm, 2pm, etc. */
-    let str = s.trim()
-    let hour = 0
-    let minute = 0
-    let second = 0
-    let frac-ns = 0
-
-    /* Check for am/pm suffix */
-    let is-pm = false
-    let is-am = false
-    let lower = str.lower()
-    if lower.ends?('pm') || lower.ends?('p.m.') {
-        is-pm = true
-        str = str.comb(/[paPA]\.*[mM]\.*\s*$/)
-    } else if lower.ends?('am') || lower.ends?('a.m.') {
-        is-am = true
-        str = str.comb(/[aA]\.*[mM]\.*\s*$/)
-    }
-    str = str.trim()
-
-    /* Split fractional seconds */
-    let main = str
-    if let $dot = str.search('.') {
-        main = str[;dot]
-        let frac-str = str[dot + 1;]
-        while #frac-str < 9 {
-            frac-str += '0'
-        }
-        frac-str = frac-str[;9]
-        frac-ns = __parse-int(frac-str)
+    static parse(text: String) -> Period {
+        period-of(text) ?? throw ValueError("invalid ISO 8601 duration: '{text}'")
     }
 
-    let parts = main.split(':')
-    hour = __parse-int(parts[0].trim())
-    if #parts >= 2 { minute = __parse-int(parts[1].trim()) }
-    if #parts >= 3 { second = __parse-int(parts[2].trim()) }
-
-    /* Apply am/pm */
-    if is-pm && hour < 12  { hour += 12 }
-    if is-am && hour == 12 { hour = 0   }
-
-    (hour, minute, second == 60 ? 59 : second, frac-ns)
-}
-
-fn __try-parse-month(s: String) -> ?Int {
-    __month-names[s.lower().trim()]
-}
-
-fn __looks-like-year(n: Int) -> Bool {
-    n > 31
-}
-
-pub fn parse(input: String) -> PlainDateTime {
-    let s = input.trim()
-
-    /* ---- Unix timestamp (pure number) ---- */
-    if s.match?(/^-?\d{9,}$/) {
-        let n = __parse-int(s)
-        /* >1e12 → milliseconds, >1e15 → microseconds, >1e18 → nanoseconds */
-        let nanos = if n.abs > 1000000000000000000 { n }
-                    else if n.abs > 1000000000000000 { n * 1000 }
-                    else if n.abs > 1000000000000 { n * 1000000    }
-                    else                          { n * 1000000000 }
-        return Instant(nanos).to-plain-date-time-utc()
+    zero? -> Bool {
+        (months, days, time) == (0, 0, 0s)
     }
 
-    /* ---- ISO 8601 / RFC 3339 ---- */
-    /* YYYY-MM-DD, YYYY-MM-DDTHH:MM:SS, with optional Z or offset */
-    if let [_, yr, mo, dy, ?time-str] = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](.+))?$/) {
-        let year = __parse-int(yr)
-        let month = __parse-int(mo)
-        let day = __parse-int(dy)
-        if time-str != nil {
-            /* Strip timezone suffix for PlainDateTime */
-            let ts = time-str.comb(/[Zz]$/).comb(/[+-]\d{1,2}:\d{2}$/)
-            let (h, m, sec, frac) = __parse-time-part(ts)
-            let ms = frac / 1000000
-            let us = (frac % 1000000) / 1000
-            let nano = frac % 1000
-            return PlainDateTime(year, month, day, h, m, sec, ms, us, nano)
-        }
-        return PlainDateTime(year, month, day)
+    +(p: Period) -> Period {
+        Period(months: months + p.months, days: days + p.days, time: time + p.time)
     }
 
-    /* ---- YYYY/MM/DD ---- */
-    if let [_, yr, mo, dy, ?time-str] = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:[\s](.+))?$/) {
-        let year = __parse-int(yr)
-        let month = __parse-int(mo)
-        let day = __parse-int(dy)
-        if time-str != nil {
-            let (h, m, sec, frac) = __parse-time-part(time-str)
-            let ms = frac / 1000000
-            let us = (frac % 1000000) / 1000
-            let nano = frac % 1000
-            return PlainDateTime(year, month, day, h, m, sec, ms, us, nano)
-        }
-        return PlainDateTime(year, month, day)
+    +(d: TimeDelta) -> Period {
+        Period(months: months, days: days, time: time + d)
     }
 
-    /* ---- M/D/YYYY or MM/DD/YYYY ---- */
-    if let [_, mo, dy, yr, ?time-str] = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[\s](.+))?$/) {
-        let year = __parse-int(yr)
-        let month = __parse-int(mo)
-        let day = __parse-int(dy)
-        if time-str != nil {
-            let (h, m, sec, frac) = __parse-time-part(time-str)
-            let ms = frac / 1000000
-            let us = (frac % 1000000) / 1000
-            let nano = frac % 1000
-            return PlainDateTime(year, month, day, h, m, sec, ms, us, nano)
-        }
-        return PlainDateTime(year, month, day)
+    -(p: Period) -> Period {
+        self + -p
     }
 
-    /* ---- M-D-YYYY or MM-DD-YYYY (US style with dashes) ---- */
-    if let [_, mo, dy, yr, ?time-str] = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})(?:[\s](.+))?$/) {
-        let year = __parse-int(yr)
-        let month = __parse-int(mo)
-        let day = __parse-int(dy)
-        if time-str != nil {
-            let (h, m, sec, frac) = __parse-time-part(time-str)
-            let ms = frac / 1000000
-            let us = (frac % 1000000) / 1000
-            let nano = frac % 1000
-            return PlainDateTime(year, month, day, h, m, sec, ms, us, nano)
-        }
-        return PlainDateTime(year, month, day)
+    -(d: TimeDelta) -> Period {
+        self + -d
     }
 
-    /* ---- Strip leading day name: "Mon, ", "Monday ", etc. ---- */
-    let stripped = s
-    for __day-names {
-        let lower = stripped.lower()
-        if lower.starts?(it) {
-            stripped = stripped[#it;].comb(/^[,\s]+/)
-            break
-        }
+    -() -> Period {
+        Period(months: -months, days: -days, time: -time)
     }
 
-    /* ---- "Month Day, Year" / "Month Day Year" ---- */
-    if let [_, mon-name, dy, yr, ?time-str] = stripped.match(/^([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:[\s,]+(.+))?$/i) {
-        if let $month = __try-parse-month(mon-name) {
-            let year = __parse-int(yr)
-            let day = __parse-int(dy)
-            if time-str != nil {
-                let ts = time-str.comb(/[Zz]$/).comb(/[+-]\d{1,2}:\d{2}$/).comb(/\s*(GMT|UTC|EST|CST|MST|PST|EDT|CDT|MDT|PDT)\s*$/i)
-                let (h, m, sec, frac) = __parse-time-part(ts)
-                let ms = frac / 1000000
-                let us = (frac % 1000000) / 1000
-                let nano = frac % 1000
-                return PlainDateTime(year, month, day, h, m, sec, ms, us, nano)
-            }
-            return PlainDateTime(year, month, day)
-        }
+    *(n: Int) -> Period {
+        Period(months: months * n, days: days * n, time: time * n)
     }
 
-    /* ---- "Day Month Year" (European style) ---- */
-    if let [_, dy, mon-name, yr, ?time-str] = stripped.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\.?,?\s+(\d{4})(?:[\s,]+(.+))?$/i) {
-        if let $month = __try-parse-month(mon-name) {
-            let year = __parse-int(yr)
-            let day = __parse-int(dy)
-            if time-str != nil {
-                let ts = time-str.comb(/[Zz]$/).comb(/[+-]\d{1,2}:\d{2}$/).comb(/\s*(GMT|UTC|EST|CST|MST|PST|EDT|CDT|MDT|PDT)\s*$/i)
-                let (h, m, sec, frac) = __parse-time-part(ts)
-                let ms = frac / 1000000
-                let us = (frac % 1000000) / 1000
-                let nano = frac % 1000
-                return PlainDateTime(year, month, day, h, m, sec, ms, us, nano)
-            }
-            return PlainDateTime(year, month, day)
-        }
+    ==(p: Period) -> Bool {
+        (months, days, time) == (p.months, p.days, p.time)
     }
 
-    /* ---- "Month Year" (no day) ---- */
-    if let [_, mon-name, yr] = stripped.match(/^([A-Za-z]+)\.?\s+(\d{4})$/) {
-        if let $month = __try-parse-month(mon-name) {
-            return PlainDateTime(__parse-int(yr), month, 1)
-        }
-    }
-
-    /* ---- "Month Day" (no year — use current year) ---- */
-    if let [_, mon-name, dy] = stripped.match(/^([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/) {
-        if let $month = __try-parse-month(mon-name) {
-            let year = Now.plain-date-local().year
-            return PlainDateTime(year, month, __parse-int(dy))
-        }
-    }
-
-    /* ---- "YYYYMMDD" compact ---- */
-    if let [_, yr, mo, dy] = s.match(/^(\d{4})(\d{2})(\d{2})$/) {
-        return PlainDateTime(__parse-int(yr), __parse-int(mo), __parse-int(dy))
-    }
-
-    /* ---- "YYYYMMDDTHHmmss" compact with time ---- */
-    if let [_, yr, mo, dy, hh, mm, ss] = s.match(/^(\d{4})(\d{2})(\d{2})[T\s](\d{2})(\d{2})(\d{2})/) {
-        return PlainDateTime(__parse-int(yr), __parse-int(mo), __parse-int(dy),
-                             __parse-int(hh), __parse-int(mm), __parse-int(ss))
-    }
-
-    throw ValueError("unable to parse date: '{input}'")
-}
-
-/* ============================================================================
- * Duration
- * ============================================================================ */
-
-pub class Duration {
-    years:        Int
-    months:       Int
-    weeks:        Int
-    days:         Int
-    hours:        Int
-    minutes:      Int
-    seconds:      Int
-    milliseconds: Int
-    microseconds: Int
-    nanoseconds:  Int
-
-    init(
-        years: Int = 0,
-        months: Int = 0,
-        weeks: Int = 0,
-        days: Int = 0,
-        hours: Int = 0,
-        minutes: Int = 0,
-        seconds: Int = 0,
-        milliseconds: Int = 0,
-        microseconds: Int = 0,
-        nanoseconds: Int = 0
-    ) {
-        let wanted-sign = 0
-        for [years, months, weeks, days, hours, minutes, seconds,
-                      milliseconds, microseconds, nanoseconds] {
-            continue if it == 0
-            let value-sign = it < 0 ? -1 : 1
-            if wanted-sign == 0 { wanted-sign = value-sign }
-            else if wanted-sign != value-sign {
-                throw ValueError('duration fields must have the same sign')
-            }
-        }
-        self.years = years
-        self.months = months
-        self.weeks = weeks
-        self.days = days
-        self.hours = hours
-        self.minutes = minutes
-        self.seconds = seconds
-        self.milliseconds = milliseconds
-        self.microseconds = microseconds
-        self.nanoseconds = nanoseconds
-    }
-
-    static from(s: String) -> Duration {
-        __parse-duration-string(s)
-    }
-
-    static create(
-        years: ?Int = nil, months: ?Int = nil, weeks: ?Int = nil, days: ?Int = nil,
-        hours: ?Int = nil, minutes: ?Int = nil, seconds: ?Int = nil,
-        milliseconds: ?Int = nil, microseconds: ?Int = nil, nanoseconds: ?Int = nil
-    ) -> Duration {
-        Duration(
-            years=years ?? 0, months=months ?? 0, weeks=weeks ?? 0, days=days ?? 0,
-            hours=hours ?? 0, minutes=minutes ?? 0, seconds=seconds ?? 0,
-            milliseconds=milliseconds ?? 0, microseconds=microseconds ?? 0,
-            nanoseconds=nanoseconds ?? 0
-        )
-    }
-
-    static compare(a: Duration, b: Duration, relative-to: PlainDate | ZonedDateTime | nil = nil) -> Int {
-        __duration-nanoseconds-relative(a, relative-to)
-            <=> __duration-nanoseconds-relative(b, relative-to)
-    }
-
-    sign -> Int {
-        for [years, months, weeks, days, hours, minutes, seconds, milliseconds, microseconds, nanoseconds] {
-            if it > 0 { return 1  }
-            if it < 0 { return -1 }
-        }
-        0
-    }
-
-    blank? -> Bool { sign == 0 }
-
-    negated() -> Duration {
-        Duration(
-            years=-years, months=-months, weeks=-weeks, days=-days,
-            hours=-hours, minutes=-minutes, seconds=-seconds,
-            milliseconds=-milliseconds, microseconds=-microseconds,
-            nanoseconds=-nanoseconds
-        )
-    }
-
-    abs() -> Duration {
-        Duration(
-            years=years.abs, months=months.abs, weeks=weeks.abs, days=days.abs,
-            hours=hours.abs, minutes=minutes.abs, seconds=seconds.abs,
-            milliseconds=milliseconds.abs, microseconds=microseconds.abs,
-            nanoseconds=nanoseconds.abs
-        )
-    }
-
-    add(other: Duration) -> Duration {
-        if years != 0 || months != 0 || weeks != 0
-        || other.years != 0 || other.months != 0 || other.weeks != 0 {
-            throw ValueError('cannot add durations containing years, months, or weeks without a relative date')
-        }
-        Duration(
-            years=years + other.years,
-            months=months + other.months,
-            weeks=weeks + other.weeks,
-            days=days + other.days,
-            hours=hours + other.hours,
-            minutes=minutes + other.minutes,
-            seconds=seconds + other.seconds,
-            milliseconds=milliseconds + other.milliseconds,
-            microseconds=microseconds + other.microseconds,
-            nanoseconds=nanoseconds + other.nanoseconds
-        )
-    }
-
-    subtract(other: Duration) -> Duration {
-        add(other.negated())
-    }
-
-    total-nanoseconds -> Int {
-        if years != 0 || months != 0 || weeks != 0 {
-            throw ValueError('a relative date is required to total years, months, or weeks')
-        }
-        let total = nanoseconds
-        total += microseconds * 1000
-        total += milliseconds * 1000000
-        total += seconds * 1000000000
-        total += minutes * 60000000000
-        total += hours * 3600000000000
-        total += (days + weeks * 7) * 86400000000000
-        total
-    }
-
-    total-seconds -> Float {
-        total-nanoseconds / 1000000000.0
-    }
-
-    static of(delta: TimeDelta) -> Duration {
-        Duration(
-            seconds=delta.nanoseconds / 1000000000,
-            nanoseconds=delta.nanoseconds % 1000000000
-        )
-    }
-
-    delta -> TimeDelta { total-nanoseconds * 1ns }
-
-    total(unit: String, relative-to: PlainDate | ZonedDateTime | nil = nil) -> Float {
-        let nanos = __duration-nanoseconds-relative(self, relative-to)
-        match unit {
-            'day', 'days'               => nanos / 86400000000000.0,
-            'hour', 'hours'             => nanos / 3600000000000.0,
-            'minute', 'minutes'         => nanos / 60000000000.0,
-            'second', 'seconds'         => nanos / 1000000000.0,
-            'millisecond', 'milliseconds' => nanos / 1000000.0,
-            'microsecond', 'microseconds' => nanos / 1000.0,
-            'nanosecond', 'nanoseconds' => Float(nanos),
-            _ => throw ValueError("invalid unit for total(): '{unit}'")
-        }
-    }
-
-    round(smallest-unit: String, rounding-mode: String = 'halfExpand') -> Duration {
-        let unit-ns = __unit-nanos(smallest-unit)
-        let total = total-nanoseconds
-        let rounded = __round-nanos(total, unit-ns, rounding-mode)
-        /* Decompose back into fields */
-        let neg = rounded < 0
-        let rem = neg ? -rounded : rounded
-        let d = rem / 86400000000000;    rem = rem % 86400000000000
-        let h = rem / 3600000000000;     rem = rem % 3600000000000
-        let m = rem / 60000000000;       rem = rem % 60000000000
-        let s = rem / 1000000000;        rem = rem % 1000000000
-        let ms = rem / 1000000;          rem = rem % 1000000
-        let us = rem / 1000;             rem = rem % 1000
-        let result = Duration(days=d, hours=h, minutes=m, seconds=s,
-                              milliseconds=ms, microseconds=us, nanoseconds=rem)
-        if neg {
-            result.negated()
-        } else {
-            result
-        }
-    }
-
-    with(
-        years: ?Int = nil, months: ?Int = nil, weeks: ?Int = nil, days: ?Int = nil,
-        hours: ?Int = nil, minutes: ?Int = nil, seconds: ?Int = nil,
-        milliseconds: ?Int = nil, microseconds: ?Int = nil, nanoseconds: ?Int = nil
-    ) -> Duration {
-        Duration(
-            years=years ?? self.years, months=months ?? self.months,
-            weeks=weeks ?? self.weeks, days=days ?? self.days,
-            hours=hours ?? self.hours, minutes=minutes ?? self.minutes,
-            seconds=seconds ?? self.seconds,
-            milliseconds=milliseconds ?? self.milliseconds,
-            microseconds=microseconds ?? self.microseconds,
-            nanoseconds=nanoseconds ?? self.nanoseconds
-        )
+    __hash__() -> Int {
+        ty.hash((months, days, time))
     }
 
     __str__() -> String {
-        if blank? {
+        if zero? {
             return 'PT0S'
         }
 
-        let s = sign < 0 ? '-P' : 'P'
-        let y = years.abs
-        let mo = months.abs
-        let w = weeks.abs
-        let d = days.abs
-        let h = hours.abs
-        let mi = minutes.abs
-        let sec = seconds.abs
-        let ms = milliseconds.abs
-        let us = microseconds.abs
-        let nano = nanoseconds.abs
-
-        if y != 0  { s += "{y}Y"  }
-        if mo != 0 { s += "{mo}M" }
-        if w != 0  { s += "{w}W"  }
-        if d != 0  { s += "{d}D"  }
-
-        if h != 0 || mi != 0 || sec != 0 || ms != 0 || us != 0 || nano != 0 {
-            s += 'T'
-            if h != 0  { s += "{h}H"  }
-            if mi != 0 { s += "{mi}M" }
-            if sec != 0 || ms != 0 || us != 0 || nano != 0 {
-                let frac = nano + us * 1000 + ms * 1000000
-                if frac != 0 {
-                    let frac-str = "{frac:09}"
-                    /* trim trailing zeros */
-                    while frac-str.ends?('0') {
-                        frac-str = frac-str[;-1]
-                    }
-                    s += "{sec}.{frac-str}S"
-                } else {
-                    s += "{sec}S"
-                }
-            }
+        if months <= 0 && days <= 0 && time <= 0s {
+            return "-{-self}"
         }
 
-        s
+        let sign = (time < 0s) ? '-' : ''
+        let t    = tdiv(abs(time), 1s)
+        let f    = int(tmod(abs(time), 1s))
+        let frac = f ? ".{fraction(f)}" : ''
+
+        let ymd = [
+            "{n}{u}"
+            for (n, u) in [(months / 12, 'Y'), (months % 12, 'M'), (days, 'D')]
+            if n != 0
+        ]
+
+        let hms = [
+            "{sign}{n}{u}"
+            for (n, u, on?) in [
+                ("{t / 3600}",     'H', t >= 3600),
+                ("{t / 60 % 60}",  'M', t % 3600 >= 60),
+                ("{t % 60}{frac}", 'S', t % 60 != 0 || f != 0)
+            ]
+            if on?
+        ]
+
+        hms ? "P{ymd.join('')}T{hms.join('')}" : "P{ymd.join('')}"
     }
 }
 
-fn +(a: Duration, b: Duration) -> Duration { a.add(b) }
-fn -(a: Duration, b: Duration) -> Duration { a.subtract(b) }
-fn *(n: Int, d: Duration) -> Duration {
-    Duration(
-        years=d.years * n, months=d.months * n, weeks=d.weeks * n, days=d.days * n,
-        hours=d.hours * n, minutes=d.minutes * n, seconds=d.seconds * n,
-        milliseconds=d.milliseconds * n, microseconds=d.microseconds * n,
-        nanoseconds=d.nanoseconds * n
-    )
-}
-fn *(d: Duration, n: Int) -> Duration { n * d }
-fn *(x: Float, d: Duration) -> Duration {
-    if d.years != 0 || d.months != 0 || d.weeks != 0 {
-        throw ValueError('cannot multiply calendar units (years/months/weeks) by Float')
-    }
-    let nanos = Int(x * Float(d.total-nanoseconds))
-    let neg = nanos < 0
-    let rem = neg ? -nanos : nanos
-    let days = rem / 86400000000000;    rem = rem % 86400000000000
-    let h = rem / 3600000000000;        rem = rem % 3600000000000
-    let m = rem / 60000000000;          rem = rem % 60000000000
-    let s = rem / 1000000000;           rem = rem % 1000000000
-    let ms = rem / 1000000;             rem = rem % 1000000
-    let us = rem / 1000;                rem = rem % 1000
-    let result = Duration(days=days, hours=h, minutes=m, seconds=s,
-                          milliseconds=ms, microseconds=us, nanoseconds=rem)
-    neg ? result.negated() : result
-}
-fn *(d: Duration, x: Float) -> Duration { x * d }
+pub YEAR  = Period(years: 1)
+pub MONTH = Period(months: 1)
+pub WEEK  = Period(weeks: 1)
+pub DAY   = Period(days: 1)
 
-fn <=>(a: Duration, b: Duration) -> Int { a.total-nanoseconds <=> b.total-nanoseconds }
-
-/* ============================================================================
- * PlainDate
- * ============================================================================ */
-
-pub class PlainDate {
-    year:  Int
-    month: Int
-    day:   Int
-
-    init(year: Int, month: Int, day: Int) {
-        __validate-date(year, month, day)
-        self.year = year
-        self.month = month
-        self.day = day
-    }
-
-    static compare(a: PlainDate, b: PlainDate) -> Int {
-        a <=> b
-    }
-
-    static from(s: String) -> PlainDate {
-        /* Parse ISO 8601: YYYY-MM-DD */
-        let parts = s.split('-')
-        if #parts == 3 {
-            let y = __parse-int(parts[0])
-            let m = __parse-int(parts[1])
-            let d = __parse-int(parts[2])
-            return PlainDate(y, m, d)
-        }
-        /* Handle +YYYYYY-MM-DD or -YYYYYY-MM-DD */
-        if #parts == 4 && parts[0] == '' {
-            let y = -__parse-int(parts[1])
-            let m = __parse-int(parts[2])
-            let d = __parse-int(parts[3])
-            return PlainDate(y, m, d)
-        }
-        throw ValueError("invalid PlainDate string: '{s}'")
-    }
-
-    day-of-week -> Int { __day-of-week(year, month, day) }
-    day-of-year -> Int { __day-of-year(year, month, day) }
-    week-of-year -> Int { __week-of-year(year, month, day) }
-    year-of-week -> Int { __year-of-week(year, month, day) }
-    month-code -> String { "M{month:02}" }
-    calendar-id -> String { 'iso8601' }
-    days-in-week -> Int { 7 }
-    months-in-year -> Int { 12 }
-    days-in-month -> Int { __days-in-month(year, month) }
-    days-in-year -> Int { __days-in-year(year) }
-    in-leap-year -> Bool { __is-leap-year(year) }
-
-    with(year: ?Int = nil, month: ?Int = nil, day: ?Int = nil) -> PlainDate {
-        let y = year ?? self.year
-        let m = month ?? self.month
-        let d = day ?? self.day
-        /* Clamp day to valid range */
-        let max = __days-in-month(y, m)
-        if d > max {
-            d = max
-        }
-        PlainDate(y, m, d)
-    }
-
-    add(dur: Duration) -> PlainDate {
-        /* Add years and months first */
-        let y = year + dur.years
-        let m = month + dur.months
-        /* Normalize month */
-        while m > 12 {
-            m -= 12
-            y += 1
-        }
-        while m < 1 {
-            m += 12
-            y -= 1
-        }
-        /* Clamp day */
-        let max = __days-in-month(y, m)
-        let d = day > max ? max : day
-        /* Add weeks and days */
-        let total-days = dur.days + dur.weeks * 7
-        let epoch = __date-to-epoch-days(y, m, d) + total-days
-        let (ry, rm, rd) = __epoch-days-to-date(epoch)
-        PlainDate(ry, rm, rd)
-    }
-
-    subtract(dur: Duration) -> PlainDate {
-        add(dur.negated())
-    }
-
-    until(other: PlainDate) -> Duration {
-        let days = __date-to-epoch-days(other.year, other.month, other.day) -
-                   __date-to-epoch-days(year, month, day)
-        Duration(days=days)
-    }
-
-    since(other: PlainDate) -> Duration {
-        other.until(self)
-    }
-
-    equals(other: PlainDate) -> Bool {
-        year == other.year && month == other.month && day == other.day
-    }
-
-    to-plain-date-time(time: PlainTime = cast(PlainTime)(0, 0, 0)) -> PlainDateTime {
-        PlainDateTime(year, month, day, time.hour, time.minute, time.second,
-                      time.millisecond, time.microsecond, time.nanosecond)
-    }
-
-    to-zoned-date-time(time-zone: String, plain-time: PlainTime = cast(PlainTime)(0, 0, 0), disambiguation: String = 'compatible') -> ZonedDateTime {
-        to-plain-date-time(plain-time).to-zoned-date-time(time-zone, disambiguation)
-    }
-
-    to-plain-year-month() -> PlainYearMonth {
-        PlainYearMonth(year, month)
-    }
-
-    to-plain-month-day() -> PlainMonthDay {
-        PlainMonthDay(month, day)
-    }
-
-    /* Fluent navigation */
-    tomorrow -> PlainDate { add(Duration(days=1)) }
-    yesterday -> PlainDate { add(Duration(days=-1)) }
-
-    start-of-month -> PlainDate { PlainDate(year, month, 1) }
-    end-of-month -> PlainDate { PlainDate(year, month, days-in-month) }
-
-    start-of-year -> PlainDate { PlainDate(year, 1, 1) }
-    end-of-year -> PlainDate { PlainDate(year, 12, 31) }
-
-    next-week -> PlainDate { add(Duration(weeks=1)) }
-    last-week -> PlainDate { add(Duration(weeks=-1)) }
-
-    relative(to: ?PlainDate = nil, parts: Int = 1,
-             largest-unit: String = 'year') -> String {
-        ::relative(self, to, parts, largest-unit)
-    }
-
-    __str__() -> String {
-        "{__pad4(year)}-{__pad2(month)}-{__pad2(day)}"
-    }
+fn *(n: Int, p: Period) -> Period {
+    p * n
 }
 
-fn ==(a: PlainDate, b: PlainDate) -> Bool { a.equals(b) }
-
-fn <=>(a: PlainDate, b: PlainDate) -> Int {
-    if a.year  != b.year  { return a.year  <=> b.year  }
-    if a.month != b.month { return a.month <=> b.month }
-    a.day <=> b.day
+fn +(d: TimeDelta, p: Period) -> Period {
+    p + d
 }
 
-fn +(a: PlainDate, b: Duration) -> PlainDate { a.add(b) }
-fn -(a: PlainDate, b: Duration) -> PlainDate { a.subtract(b) }
-fn -(a: PlainDate, b: PlainDate) -> Duration { b.until(a) }
+fn period-of(text: String) -> ?Period {
+    let [_, sign, ?y, ?mo, ?w, ?d, ?t, ?h, ?mi, ?s, ?f] = text.match(
+        /^([+-]?)P(?:(-?\d+)Y)?(?:(-?\d+)M)?(?:(-?\d+)W)?(?:(-?\d+)D)?(T(?:(-?\d+)H)?(?:(-?\d+)M)?(?:(-?\d+)(?:[.,](\d{1,9}))?S)?)?$/i
+    ) ?? return nil
 
-/* ============================================================================
- * PlainTime
- * ============================================================================ */
-
-pub class PlainTime {
-    hour:        Int
-    minute:      Int
-    second:      Int
-    millisecond: Int
-    microsecond: Int
-    nanosecond:  Int
-
-    init(
-        hour: Int = 0,
-        minute: Int = 0,
-        second: Int = 0,
-        millisecond: Int = 0,
-        microsecond: Int = 0,
-        nanosecond: Int = 0
-    ) {
-        __validate-time(hour, minute, second, millisecond, microsecond, nanosecond)
-        self.hour = hour
-        self.minute = minute
-        self.second = second
-        self.millisecond = millisecond
-        self.microsecond = microsecond
-        self.nanosecond = nanosecond
+    if !(y || mo || w || d || h || mi || s) || t == 'T' || t == 't' {
+        return nil
     }
 
-    static compare(a: PlainTime, b: PlainTime) -> Int {
-        let an = a.total-nanos()
-        let bn = b.total-nanos()
-        if an < bn {
-            -1
-        } else if an > bn {
-            1
-        } else {
-            0
-        }
-    }
+    let frac = nanos(f) * ((s ?? '').starts?('-') ? -1ns : 1ns)
+    let p    = Period(num(y), num(mo), num(w), num(d), num(h) * 1h + num(mi) * 1m + num(s) * 1s + frac)
 
-    static from(s: String) -> PlainTime {
-        /* Parse HH:MM:SS or HH:MM:SS.fraction */
-        let main = s
-        let frac-ns = 0
+    (sign == '-') ? -p : p
+}
 
-        if let $dot = s.search('.') {
-            main = s[;dot]
-            let frac-str = s[dot + 1;]
-            /* Pad or truncate to 9 digits */
-            while #frac-str < 9 {
-                frac-str += '0'
-            }
-            frac-str = frac-str[;9]
-            frac-ns = __parse-int(frac-str)
-        }
+pub class TimeOfDay {
+    since-midnight: Duration
 
-        let parts = main.split(':')
-        if #parts < 2 || #parts > 3 {
-            throw ValueError("invalid PlainTime string: '{s}'")
-        }
-
-        let h = __parse-int(parts[0])
-        let m = __parse-int(parts[1])
-        let sec = #parts == 3 ? __parse-int(parts[2]) : 0
-
-        let ms = frac-ns / 1000000
-        let us = (frac-ns % 1000000) / 1000
-        let nano = frac-ns % 1000
-
-        PlainTime(h, m, sec == 60 ? 59 : sec, ms, us, nano)
-    }
-
-    total-nanos() -> Int {
-        nanosecond +
-        microsecond * 1000 +
-        millisecond * 1000000 +
-        second * 1000000000 +
-        minute * 60000000000 +
-        hour * 3600000000000
-    }
-
-    with(
-        hour: ?Int = nil, minute: ?Int = nil, second: ?Int = nil,
-        millisecond: ?Int = nil, microsecond: ?Int = nil, nanosecond: ?Int = nil
-    ) -> PlainTime {
-        PlainTime(
-            hour=hour ?? self.hour,
-            minute=minute ?? self.minute,
-            second=second ?? self.second,
-            millisecond=millisecond ?? self.millisecond,
-            microsecond=microsecond ?? self.microsecond,
-            nanosecond=nanosecond ?? self.nanosecond
+    init(hour: Int = 0, minute: Int = 0, second: Int = 0, nanosecond: Int = 0) {
+        self.since-midnight = Duration(
+            bounded('hour',       hour,       0, 23) * int(1h)
+          + bounded('minute',     minute,     0, 59) * int(1m)
+          + bounded('second',     second,     0, 59) * int(1s)
+          + bounded('nanosecond', nanosecond, 0, 999_999_999)
         )
     }
 
-    add(dur: Duration) -> PlainTime {
-        if dur.years != 0 || dur.months != 0 || dur.weeks != 0 || dur.days != 0 {
-            throw ValueError('cannot add date units to PlainTime')
-        }
-        let nanos = total-nanos() + dur.total-nanoseconds
-        let (t, _) = __time-from-nanos(nanos)
-        t
+    hour       -> Int { int(since-midnight) / int(1h)      }
+    minute     -> Int { int(since-midnight) / int(1m) % 60 }
+    second     -> Int { int(since-midnight) / int(1s) % 60 }
+    nanosecond -> Int { int(since-midnight) % int(1s)      }
+
+    static of(d: TimeDelta) -> TimeOfDay {
+        (0s <= d && d < 1d) ? clock-of(d) : throw ValueError("time of day must be in [0s, 1d), got {d}")
     }
 
-    subtract(dur: Duration) -> PlainTime {
-        add(dur.negated())
+    static parse(text: String, format: ?String = nil) -> TimeOfDay {
+        time-of(civil-parsed(text, format)) ?? throw ValueError("no time of day in '{text}'")
     }
 
-    until(other: PlainTime) -> Duration {
-        let diff = other.total-nanos() - total-nanos()
-        let h = diff / 3600000000000;          diff = diff % 3600000000000
-        let m = diff / 60000000000;            diff = diff % 60000000000
-        let s = diff / 1000000000;             diff = diff % 1000000000
-        let ms = diff / 1000000;               diff = diff % 1000000
-        let us = diff / 1000;                  diff = diff % 1000
-        Duration(hours=h, minutes=m, seconds=s, milliseconds=ms, microseconds=us, nanoseconds=diff)
-    }
-
-    since(other: PlainTime) -> Duration {
-        other.until(self)
-    }
-
-    equals(other: PlainTime) -> Bool {
-        total-nanos() == other.total-nanos()
-    }
-
-    round(smallest-unit: String, rounding-mode: String = 'halfExpand') -> PlainTime {
-        let unit-ns = __unit-nanos(smallest-unit)
-        let rounded = __round-nanos(total-nanos(), unit-ns, rounding-mode)
-        let (t, _) = __time-from-nanos(rounded)
-        t
-    }
-
-    to-plain-date-time(date: PlainDate) -> PlainDateTime {
-        PlainDateTime(date.year, date.month, date.day,
-                      hour, minute, second, millisecond, microsecond, nanosecond)
-    }
-
-    to-zoned-date-time(date: PlainDate, time-zone: String, disambiguation: String = 'compatible') -> ZonedDateTime {
-        to-plain-date-time(date).to-zoned-date-time(time-zone, disambiguation)
-    }
-
-    __str__() -> String {
-        let s = "{__pad2(hour)}:{__pad2(minute)}:{__pad2(second)}"
-        let frac = nanosecond + microsecond * 1000 + millisecond * 1000000
-        if frac != 0 {
-            let fs = "{frac:09}"
-            while fs.ends?('0') {
-                fs = fs[;-1]
-            }
-            s += ".{fs}"
-        }
-        s
-    }
-}
-
-fn __time-from-nanos(nanos: Int) -> (PlainTime, Int) {
-    /* Returns (time, overflow-days) */
-    let day-nanos = 86400000000000
-    let days = nanos / day-nanos
-    nanos = nanos % day-nanos
-    if nanos < 0 {
-        nanos += day-nanos
-        days -= 1
-    }
-
-    let h = nanos / 3600000000000;  nanos = nanos % 3600000000000
-    let m = nanos / 60000000000;    nanos = nanos % 60000000000
-    let s = nanos / 1000000000;     nanos = nanos % 1000000000
-    let ms = nanos / 1000000;       nanos = nanos % 1000000
-    let us = nanos / 1000;          nanos = nanos % 1000
-
-    (PlainTime(h, m, s, ms, us, nanos), days)
-}
-
-fn ==(a: PlainTime, b: PlainTime)  -> Bool { a.equals(b) }
-
-fn <=>(a: PlainTime, b: PlainTime) -> Int { a.total-nanos() <=> b.total-nanos() }
-
-fn +(a: PlainTime, b: Duration) -> PlainTime { a.add(b) }
-fn -(a: PlainTime, b: Duration) -> PlainTime { a.subtract(b) }
-
-/* ============================================================================
- * PlainDateTime
- * ============================================================================ */
-
-pub class PlainDateTime {
-    year:        Int
-    month:       Int
-    day:         Int
-    hour:        Int
-    minute:      Int
-    second:      Int
-    millisecond: Int
-    microsecond: Int
-    nanosecond:  Int
-
-    init(
-        year: Int,     month: Int,      day: Int,
-        hour: Int = 0, minute: Int = 0, second: Int = 0,
-        millisecond: Int = 0, microsecond: Int = 0, nanosecond: Int = 0
-    ) {
-        __validate-date(year, month, day)
-        __validate-time(hour, minute, second, millisecond, microsecond, nanosecond)
-        self.year = year
-        self.month = month
-        self.day = day
-        self.hour = hour
-        self.minute = minute
-        self.second = second
-        self.millisecond = millisecond
-        self.microsecond = microsecond
-        self.nanosecond = nanosecond
-    }
-
-    static compare(a: PlainDateTime, b: PlainDateTime) -> Int {
-        let da = __date-to-epoch-days(a.year, a.month, a.day)
-        let db = __date-to-epoch-days(b.year, b.month, b.day)
-        return (da <=> db) if da != db
-        let ta = a.to-plain-time().total-nanos()
-        let tb = b.to-plain-time().total-nanos()
-        //if ta < tb { -1 } else if ta > tb { 1 } else { 0 }
-        ta <=> tb
-    }
-
-    static from(s: String) -> PlainDateTime {
-        let dt = s.split('T')
-        if #dt != 2 {
-            throw ValueError("invalid PlainDateTime string: '{s}'")
-        }
-        let date = PlainDate.from(dt[0])
-        let time = PlainTime.from(dt[1])
-        PlainDateTime(date.year, date.month, date.day,
-                      time.hour, time.minute, time.second,
-                      time.millisecond, time.microsecond, time.nanosecond)
-    }
-
-    to-plain-date() -> PlainDate { PlainDate(year, month, day) }
-    to-plain-time() -> PlainTime { PlainTime(hour, minute, second, millisecond, microsecond, nanosecond) }
-
-    to-zoned-date-time(time-zone: String, disambiguation: String = 'compatible') -> ZonedDateTime {
-        __resolve-zoned-date-time(self, time-zone, disambiguation)
-    }
-
-    day-of-week   -> Int  { __day-of-week(year, month, day)  }
-    day-of-year   -> Int  { __day-of-year(year, month, day)  }
-    week-of-year  -> Int  { __week-of-year(year, month, day) }
-    year-of-week  -> Int  { __year-of-week(year, month, day) }
-    month-code    -> String { "M{month:02}" }
-    calendar-id   -> String { 'iso8601' }
-    days-in-week  -> Int { 7 }
-    months-in-year -> Int { 12 }
-    days-in-month -> Int  { __days-in-month(year, month)     }
-    days-in-year  -> Int  { __days-in-year(year)             }
-    in-leap-year  -> Bool { __is-leap-year(year)             }
-
-    `with`(
-        year: ?Int = nil, month: ?Int = nil, day: ?Int = nil,
-        hour: ?Int = nil, minute: ?Int = nil, second: ?Int = nil,
-        millisecond: ?Int = nil, microsecond: ?Int = nil, nanosecond: ?Int = nil
-    ) -> PlainDateTime {
-        let y = year ?? self.year
-        let m = month ?? self.month
-        let d = day ?? self.day
-        let max = __days-in-month(y, m)
-        if d > max {
-            d = max
-        }
-        PlainDateTime(
-            y, m, d,
-            hour ?? self.hour,
-            minute ?? self.minute,
-            second ?? self.second,
-            millisecond ?? self.millisecond,
-            microsecond ?? self.microsecond,
+    with(
+        hour:       ?Int = nil,
+        minute:     ?Int = nil,
+        second:     ?Int = nil,
+        nanosecond: ?Int = nil
+    ) -> TimeOfDay {
+        TimeOfDay(
+            hour       ?? self.hour,
+            minute     ?? self.minute,
+            second     ?? self.second,
             nanosecond ?? self.nanosecond
         )
     }
 
-    add(dur: Duration) -> PlainDateTime {
-        /* Add date part */
-        let date = to-plain-date().add(Duration(years=dur.years, months=dur.months, weeks=dur.weeks, days=dur.days))
-        /* Add time part and get day overflow */
-        let time-ns = to-plain-time().total-nanos()
-        let dur-ns = dur.hours        * 3600000000000
-                   + dur.minutes      * 60000000000
-                   + dur.seconds      * 1000000000
-                   + dur.milliseconds * 1000000
-                   + dur.microseconds * 1000
-                   + dur.nanoseconds
-        let total = time-ns + dur-ns
-        let (new-time, overflow-days) = __time-from-nanos(total)
-        /* Apply overflow */
-        let final-date = if overflow-days != 0 {
-            date.add(Duration(days=overflow-days))
-        } else {
-            date
-        }
-        PlainDateTime(final-date.year, final-date.month, final-date.day,
-                      new-time.hour, new-time.minute, new-time.second,
-                      new-time.millisecond, new-time.microsecond, new-time.nanosecond)
+    floor(unit: TimeDelta) -> TimeOfDay { clock-of(floor-to(since-midnight, day-unit(unit))) }
+    ceil(unit: TimeDelta)  -> TimeOfDay { clock-of(ceil-to(since-midnight,  day-unit(unit))) }
+    round(unit: TimeDelta) -> TimeOfDay { clock-of(round-to(since-midnight, day-unit(unit))) }
+
+    +(d: TimeDelta) -> TimeOfDay {
+        clock-of(since-midnight + d)
     }
 
-    subtract(dur: Duration) -> PlainDateTime {
-        add(dur.negated())
+    -(d: TimeDelta) -> TimeOfDay {
+        self + -d
     }
 
-    until(other: PlainDateTime) -> Duration {
-        let day-diff = __date-to-epoch-days(other.year, other.month, other.day) -
-                       __date-to-epoch-days(year, month, day)
-        let ns-diff = other.to-plain-time().total-nanos() - to-plain-time().total-nanos()
-        if ns-diff < 0 {
-            day-diff -= 1
-            ns-diff += 86400000000000
-        }
-        let h = ns-diff / 3600000000000;       ns-diff = ns-diff % 3600000000000
-        let m = ns-diff / 60000000000;         ns-diff = ns-diff % 60000000000
-        let s = ns-diff / 1000000000;          ns-diff = ns-diff % 1000000000
-        let ms = ns-diff / 1000000;            ns-diff = ns-diff % 1000000
-        let us = ns-diff / 1000;               ns-diff = ns-diff % 1000
-        Duration(days=day-diff, hours=h, minutes=m, seconds=s,
-                 milliseconds=ms, microseconds=us, nanoseconds=ns-diff)
+    -(t: TimeOfDay) -> TimeDelta {
+        since-midnight - t.since-midnight
     }
 
-    since(other: PlainDateTime) -> Duration {
-        other.until(self)
+    <=>(t: TimeOfDay) -> Int {
+        since-midnight <=> t.since-midnight
     }
 
-    equals(other: PlainDateTime) -> Bool {
-        year == other.year && month == other.month && day == other.day &&
-        hour == other.hour && minute == other.minute && second == other.second &&
-        millisecond == other.millisecond && microsecond == other.microsecond &&
-        nanosecond == other.nanosecond
+    ==(t: TimeOfDay) -> Bool {
+        since-midnight == t.since-midnight
     }
 
-    round(smallest-unit: String, rounding-mode: String = 'halfExpand') -> PlainDateTime {
-        if smallest-unit == 'day' || smallest-unit == 'days' {
-            let time-ns = to-plain-time().total-nanos()
-            let half-day = 43200000000000
-            let extra = match rounding-mode {
-                'halfExpand' => time-ns >= half-day ? 1 : 0,
-                'ceil'       => time-ns > 0 ? 1 : 0,
-                'floor'      => 0,
-                'trunc'      => 0,
-                _            => throw ValueError("invalid rounding mode: '{rounding-mode}'")
-            }
-            let date = to-plain-date()
-            if extra > 0 {
-                date = date.add(Duration(days=1))
-            }
-            return PlainDateTime(date.year, date.month, date.day)
-        }
-        let unit-ns = __unit-nanos(smallest-unit)
-        let rounded = __round-nanos(to-plain-time().total-nanos(), unit-ns, rounding-mode)
-        let (t, overflow) = __time-from-nanos(rounded)
-        let date = to-plain-date()
-        if overflow != 0 {
-            date = date.add(Duration(days=overflow))
-        }
-        PlainDateTime(date.year, date.month, date.day,
-                      t.hour, t.minute, t.second, t.millisecond, t.microsecond, t.nanosecond)
+    __hash__() -> Int {
+        ty.hash(int(since-midnight))
     }
 
-    to-plain-year-month() -> PlainYearMonth {
-        PlainYearMonth(year, month)
+    format(spec: String) -> String {
+        chrono.format-civil(spec, nil, int(since-midnight))
     }
 
-    to-plain-month-day() -> PlainMonthDay {
-        PlainMonthDay(month, day)
-    }
-
-    /* Fluent navigation */
-    tomorrow -> PlainDateTime { add(Duration(days=1)) }
-    yesterday -> PlainDateTime { add(Duration(days=-1)) }
-
-    start-of-day -> PlainDateTime { PlainDateTime(year, month, day) }
-    end-of-day -> PlainDateTime { PlainDateTime(year, month, day, 23, 59, 59, 999, 999, 999) }
-
-    start-of-month -> PlainDateTime { PlainDateTime(year, month, 1) }
-    end-of-month -> PlainDateTime { PlainDateTime(year, month, days-in-month, 23, 59, 59, 999, 999, 999) }
-
-    start-of-year -> PlainDateTime { PlainDateTime(year, 1, 1) }
-    end-of-year -> PlainDateTime { PlainDateTime(year, 12, 31, 23, 59, 59, 999, 999, 999) }
-
-    next-week -> PlainDateTime { add(Duration(weeks=1)) }
-    last-week -> PlainDateTime { add(Duration(weeks=-1)) }
-
-    relative(to: ?PlainDateTime = nil, parts: Int = 1,
-             largest-unit: String = 'year') -> String {
-        ::relative(self, to, parts, largest-unit)
+    __fmt__(spec: String, w: Int) -> String {
+        formatted(self, spec, w)
     }
 
     __str__() -> String {
-        "{to-plain-date()}T{to-plain-time()}"
+        chrono.format-civil('%T%.f', nil, int(since-midnight))
     }
 }
 
-fn ==(a: PlainDateTime, b: PlainDateTime) -> Bool { a.equals(b) }
+pub MIDNIGHT = TimeOfDay()
+pub NOON     = TimeOfDay(12)
 
-fn <(a: PlainDateTime, b: PlainDateTime) -> Bool {
-    let da = __date-to-epoch-days(a.year, a.month, a.day)
-    let db = __date-to-epoch-days(b.year, b.month, b.day)
-    if da != db {
-        return da < db
-    }
-    a.to-plain-time().total-nanos() < b.to-plain-time().total-nanos()
-}
+pub class Date {
+    epoch-day: Int
 
-fn >(a: PlainDateTime, b: PlainDateTime) -> Bool { b < a }
-fn <=(a: PlainDateTime, b: PlainDateTime) -> Bool { !(b < a) }
-fn >=(a: PlainDateTime, b: PlainDateTime) -> Bool { !(a < b) }
-fn +(a: PlainDateTime, b: Duration) -> PlainDateTime { a.add(b) }
-fn -(a: PlainDateTime, b: Duration) -> PlainDateTime { a.subtract(b) }
-
-/* ============================================================================
- * Instant
- * ============================================================================ */
-
-pub class Instant {
-    __epoch-nanos: Int
-
-    init(epoch-nanoseconds: Int) {
-        __epoch-nanos = epoch-nanoseconds
+    init(year: Int, month: Int, day: Int) {
+        bounded('month', month, 1, 12)
+        bounded('day',   day,   1, month-length(year, month))
+        self.epoch-day = days-from-civil(year, month, day)
     }
 
-    static compare(a: Instant, b: Instant) -> Int {
-        if a.__epoch-nanos < b.__epoch-nanos { -1 }
-        else if a.__epoch-nanos > b.__epoch-nanos { 1 }
-        else                                      { 0 }
+    static from-epoch-day(n: Int) -> Date {
+        epoch-date(n)
     }
 
-    static from(s: String) -> Instant {
-        /* Parse ISO 8601 instant: YYYY-MM-DDTHH:MM:SSZ or YYYY-MM-DDTHH:MM:SS+HH:MM */
-        let str = s
-
-        let offset-ns = 0
-        if str.ends?('Z') || str.ends?('z') {
-            str = str[;-1]
-        } else {
-            /* Look for +HH:MM or -HH:MM at end */
-            let len = #str
-            if len >= 6 {
-                let sign-char = str[len - 6]
-                if sign-char == '+' || sign-char == '-' {
-                    let off-str = str[len - 5;]
-                    let off-parts = off-str.split(':')
-                    if #off-parts == 2 {
-                        let off-h = __parse-int(off-parts[0])
-                        let off-m = __parse-int(off-parts[1])
-                        offset-ns = (off-h * 3600 + off-m * 60) * 1000000000
-                        if sign-char == '-' {
-                            offset-ns = -offset-ns
-                        }
-                        str = str[;len - 6]
-                    }
-                }
-            }
-        }
-
-        let dt = PlainDateTime.from(str)
-        let epoch-days = __date-to-epoch-days(dt.year, dt.month, dt.day)
-        let day-ns = epoch-days * 86400000000000
-        let time-ns = dt.to-plain-time().total-nanos()
-        Instant(day-ns + time-ns - offset-ns)
+    static parse(text: String, format: ?String = nil) -> Date {
+        date-of(civil-parsed(text, format)) ?? throw ValueError("no date in '{text}'")
     }
 
-    static from-epoch-seconds(s: Int) -> Instant {
-        Instant(s * 1000000000)
+    year          -> Int  { civil-from-days(epoch-day).0                }
+    month         -> Int  { civil-from-days(epoch-day).1                }
+    day           -> Int  { civil-from-days(epoch-day).2                }
+    weekday       -> Int  { fmod(epoch-day + 3, 7) + 1                  }
+    day-of-year   -> Int  { epoch-day - days-from-civil(year, 1, 1) + 1 }
+    days-in-month -> Int  { month-length(year, month)                   }
+    days-in-year  -> Int  { leap? ? 366 : 365                           }
+    leap?         -> Bool { leap-year?(year)                            }
+
+    date           -> Date { self                         }
+    first-of-month -> Date { self.with(day: 1)             }
+    last-of-month  -> Date { self.with(day: days-in-month) }
+    first-of-year  -> Date { Date(year, 1, 1)              }
+    last-of-year   -> Date { Date(year, 12, 31)            }
+
+    iso-week -> (Int, Int) {
+        let thursday = epoch-date(epoch-day + 4 - weekday)
+        (thursday.year, (thursday.day-of-year - 1) / 7 + 1)
     }
 
-    static from-epoch-milliseconds(ms: Int) -> Instant {
-        Instant(ms * 1000000)
+    next(weekday: Int) -> Date {
+        self + (fmod(bounded('weekday', weekday, 1, 7) - self.weekday - 1, 7) + 1) * 1d
     }
 
-    static from-epoch-microseconds(us: Int) -> Instant {
-        Instant(us * 1000)
+    prev(weekday: Int) -> Date {
+        self - (fmod(self.weekday - bounded('weekday', weekday, 1, 7) - 1, 7) + 1) * 1d
     }
 
-    static from-epoch-nanoseconds(nanos: Int) -> Instant {
-        Instant(nanos)
+    with(year: ?Int = nil, month: ?Int = nil, day: ?Int = nil) -> Date {
+        let (y0, m0, d0) = civil-from-days(epoch-day)
+        let y = year ?? y0
+        let m = bounded('month', month ?? m0, 1, 12)
+        Date(y, m, day ?? min(d0, month-length(y, m)))
     }
 
-    static of(t: Time[time::CLOCK_REALTIME]) -> Instant {
-        Instant(int(t))
+    at(time: TimeOfDay = MIDNIGHT) -> DateTime {
+        civil(self, time)
     }
 
-    to-time() -> Time[time::CLOCK_REALTIME] { Time(time.CLOCK_REALTIME, __epoch-nanos) }
-
-    epoch-seconds -> Int { __epoch-nanos / 1000000000 }
-    epoch-milliseconds -> Int { __epoch-nanos / 1000000 }
-    epoch-microseconds -> Int { __epoch-nanos / 1000 }
-    epoch-nanoseconds -> Int { __epoch-nanos }
-
-    add(dur: Duration) -> Instant {
-        if dur.years != 0 || dur.months != 0 || dur.weeks != 0 || dur.days != 0 {
-            throw ValueError('cannot add date units (years/months/weeks/days) to Instant')
-        }
-        let delta = dur.days * 86400000000000 + dur.hours * 3600000000000 +
-                    dur.minutes * 60000000000 + dur.seconds * 1000000000 +
-                    dur.milliseconds * 1000000 + dur.microseconds * 1000 +
-                    dur.nanoseconds
-        Instant(__epoch-nanos + delta)
+    zoned(zone: Zone | String = Zone.local) -> Zoned {
+        at().zoned(zone)
     }
 
-    subtract(dur: Duration) -> Instant {
-        add(dur.negated())
+    until(other: Date, largest: Unit = YEAR) -> Period {
+        difference(self, other, largest)
     }
 
-    until(other: Instant, largest-unit: String = 'second') -> Duration {
-        let diff = other.__epoch-nanos - __epoch-nanos
-        let neg = diff < 0
-        if neg {
-            diff = -diff
-        }
-
-        let h = 0
-        let m = 0
-        let s = 0
-        match largest-unit {
-            'hour', 'hours'     => { h = diff / 3600000000000; diff %= 3600000000000 },
-            'minute', 'minutes' => { m = diff / 60000000000; diff %= 60000000000     },
-            'second', 'seconds' => { s = diff / 1000000000; diff %= 1000000000       },
-            'millisecond', 'milliseconds', 'microsecond', 'microseconds',
-            'nanosecond', 'nanoseconds' => {},
-            _ => throw ValueError("invalid largest unit for Instant difference: '{largest-unit}'")
-        }
-        if largest-unit == 'hour' || largest-unit == 'hours' {
-            m = diff / 60000000000;
-            diff %= 60000000000
-        }
-        if largest-unit == 'hour' || largest-unit == 'hours'
-        || largest-unit == 'minute' || largest-unit == 'minutes' {
-            s = diff / 1000000000;
-            diff %= 1000000000
-        }
-        let ms = diff / 1000000;          diff = diff % 1000000
-        let us = diff / 1000;             diff = diff % 1000
-        let nano = diff
-
-        let dur = Duration(hours=h, minutes=m, seconds=s,
-                           milliseconds=ms, microseconds=us, nanoseconds=nano)
-        if neg {
-            dur.negated()
-        } else {
-            dur
-        }
+    since(other: Date, largest: Unit = YEAR) -> Period {
+        difference(other, self, largest)
     }
 
-    since(other: Instant, largest-unit: String = 'second') -> Duration {
-        other.until(self, largest-unit)
+    relative(to: ?Date = nil, parts: Int = 1, largest: Unit = YEAR) -> String {
+        ::relative(self, to, parts, largest)
     }
 
-    equals(other: Instant) -> Bool {
-        __epoch-nanos == other.__epoch-nanos
+    +(p: Period) -> Date {
+        shifted(self, p.months, p.days + whole-days(p.time))
     }
 
-    round(smallest-unit: String, rounding-mode: String = 'halfExpand') -> Instant {
-        let unit-ns = __unit-nanos(smallest-unit)
-        Instant(__round-nanos(__epoch-nanos, unit-ns, rounding-mode))
+    +(d: TimeDelta) -> Date {
+        epoch-date(epoch-day + whole-days(d))
     }
 
-    to-plain-date-time-utc() -> PlainDateTime {
-        let total = __epoch-nanos
-        let epoch-days = total / 86400000000000
-        let rem = total % 86400000000000
-        if rem < 0 {
-            rem += 86400000000000
-            epoch-days -= 1
-        }
-
-        let (y, m, d) = __epoch-days-to-date(epoch-days)
-        let (t, _) = __time-from-nanos(rem)
-        PlainDateTime(y, m, d, t.hour, t.minute, t.second,
-                      t.millisecond, t.microsecond, t.nanosecond)
+    +(t: TimeOfDay) -> DateTime {
+        at(t)
     }
 
-    to-zoned-date-time-iso(time-zone: String) -> ZonedDateTime {
-        ZonedDateTime(__epoch-nanos, time-zone)
+    -(p: Period) -> Date {
+        self + -p
     }
 
-    relative(to: Instant | ZonedDateTime | nil = nil, parts: Int = 1,
-             largest-unit: String = 'year', time-zone: ?String = nil) -> String {
-        ::relative(self, to, parts, largest-unit, time-zone)
+    -(d: TimeDelta) -> Date {
+        self + -d
+    }
+
+    -(other: Date) -> TimeDelta {
+        (epoch-day - other.epoch-day) * 1d
+    }
+
+    <=>(other: Date) -> Int {
+        epoch-day <=> other.epoch-day
+    }
+
+    ==(other: Date) -> Bool {
+        epoch-day == other.epoch-day
+    }
+
+    __hash__() -> Int {
+        ty.hash(epoch-day)
+    }
+
+    format(spec: String) -> String {
+        chrono.format-civil(spec, epoch-day)
+    }
+
+    __fmt__(spec: String, w: Int) -> String {
+        formatted(self, spec, w)
     }
 
     __str__() -> String {
-        let dt = to-plain-date-time-utc()
-        "{dt}Z"
+        chrono.format-civil('%F', epoch-day)
     }
 }
 
-fn ==(a: Instant, b: Instant) -> Bool { a.equals(b) }
-fn <(a: Instant, b: Instant) -> Bool { a.epoch-nanoseconds < b.epoch-nanoseconds }
-fn >(a: Instant, b: Instant) -> Bool { b < a }
-fn <=(a: Instant, b: Instant) -> Bool { !(b < a) }
-fn >=(a: Instant, b: Instant) -> Bool { !(a < b) }
-fn +(a: Instant, b: Duration) -> Instant { a.add(b) }
-fn -(a: Instant, b: Duration) -> Instant { a.subtract(b) }
-fn -(a: Instant, b: Instant) -> Duration { b.until(a) }
-fn +(a: Instant, b: TimeDelta) -> Instant { Instant(a.epoch-nanoseconds + b.nanoseconds) }
-fn -(a: Instant, b: TimeDelta) -> Instant { Instant(a.epoch-nanoseconds - b.nanoseconds) }
+pub MONDAY    = 1
+pub TUESDAY   = 2
+pub WEDNESDAY = 3
+pub THURSDAY  = 4
+pub FRIDAY    = 5
+pub SATURDAY  = 6
+pub SUNDAY    = 7
 
-/* ============================================================================
- * ZonedDateTime
- * ============================================================================ */
+pub class DateTime {
+    date: Date
+    time: TimeOfDay
 
-fn __fixed-offset-seconds(zone: String) -> ?Int {
-    if zone == 'UTC' || zone == 'Etc/UTC' || zone == 'GMT' || zone == 'Z' {
-        return 0
-    }
-    if #zone < 3 || (zone[0] != '+' && zone[0] != '-') {
-        return nil
-    }
-    let sign = zone[0] == '-' ? -1 : 1
-    let body = zone[1;]
-    let parts = body.split(':')
-    let h = 0
-    let m = 0
-    let s = 0
-    if #parts == 1 {
-        if #body != 2 && #body != 4 && #body != 6 {
-            return nil
-        }
-        h = int(body[;2], 10) ?? return nil
-        if #body >= 4 { m = int(body[2;4], 10) ?? return nil }
-        if #body == 6 { s = int(body[4;6], 10) ?? return nil }
-    } else {
-        if #parts < 1 || #parts > 3 || #parts[0] != 2 {
-            return nil
-        }
-        h = int(parts[0], 10) ?? return nil
-        if #parts >= 2 {
-            if #parts[1] != 2 {
-                return nil
-            }
-            m = int(parts[1], 10) ?? return nil
-        }
-        if #parts == 3 {
-            if #parts[2] != 2 {
-                return nil
-            }
-            s = int(parts[2], 10) ?? return nil
-        }
-    }
-    if h > 23 || m > 59 || s > 59 {
-        return nil
-    }
-    sign * (h * 3600 + m * 60 + s)
-}
-
-fn __offset-seconds-at(epoch-seconds: Int, zone: String) -> Int {
-    if let $fixed = __fixed-offset-seconds(zone) {
-        return fixed
-    }
-    let tm = time.zonetime(Time(time.CLOCK_REALTIME, epoch-seconds * 1000000000), zone)
-        ?? throw ValueError("invalid or unavailable time zone: '{zone}'")
-    tm.gmtoff ?? throw ValueError("time zone has no UTC offset: '{zone}'")
-}
-
-fn __divmod(n: Int, divisor: Int) -> (Int, Int) {
-    let q = n / divisor
-    let r = n % divisor
-    r < 0 ? (q - 1, r + divisor) : (q, r)
-}
-
-fn __wall-seconds(dt: PlainDateTime) -> Int {
-    __date-to-epoch-days(dt.year, dt.month, dt.day) * 86400
-        + dt.hour * 3600 + dt.minute * 60 + dt.second
-}
-
-fn __fraction(dt: PlainDateTime) -> Int {
-    dt.millisecond * 1000000 + dt.microsecond * 1000 + dt.nanosecond
-}
-
-fn __plain-from-seconds(seconds: Int, fraction: Int) -> PlainDateTime {
-    let (days, clock) = __divmod(seconds, 86400)
-    let (year, month, day) = __epoch-days-to-date(days)
-    PlainDateTime(
-        year, month, day, clock / 3600, clock % 3600 / 60, clock % 60,
-        fraction / 1000000, fraction % 1000000 / 1000, fraction % 1000
-    )
-}
-
-fn __zoned-plain-date-time(epoch-nanoseconds: Int, zone: String) -> PlainDateTime {
-    let (seconds, fraction) = __divmod(epoch-nanoseconds, 1000000000)
-    __plain-from-seconds(seconds + __offset-seconds-at(seconds, zone), fraction)
-}
-
-fn __resolve-zoned-seconds(dt: PlainDateTime, zone: String,
-                          disambiguation: String = 'compatible') -> Int {
-    if !(disambiguation in ['compatible', 'earlier', 'later', 'reject']) {
-        throw ValueError("invalid disambiguation: '{disambiguation}'")
+    init(
+        year:       Int,
+        month:      Int,
+        day:        Int,
+        hour:       Int = 0,
+        minute:     Int = 0,
+        second:     Int = 0,
+        nanosecond: Int = 0
+    ) {
+        self.date = Date(year, month, day)
+        self.time = TimeOfDay(hour, minute, second, nanosecond)
     }
 
-    let wall = __wall-seconds(dt)
-    if let $fixed = __fixed-offset-seconds(zone) {
-        return wall - fixed
+    static parse(text: String, format: ?String = nil) -> DateTime {
+        let tm = civil-parsed(text, format)
+        let d  = date-of(tm) ?? throw ValueError("no date in '{text}'")
+        d.at(time-of(tm) ?? MIDNIGHT)
     }
 
-    let offsets = [
-        __offset-seconds-at(wall + shift, zone)
-        for shift in [-172800, 0, 172800]
-    ].nub()
-    let possible: [Int] = []
-    let guesses: [Int] = []
-    for offsets {
-        let candidate = wall - it
-        guesses.push(candidate)
-        if candidate + __offset-seconds-at(candidate, zone) == wall {
-            possible.push(candidate)
-        }
+    year          -> Int        { date.year          }
+    month         -> Int        { date.month         }
+    day           -> Int        { date.day           }
+    weekday       -> Int        { date.weekday       }
+    day-of-year   -> Int        { date.day-of-year   }
+    days-in-month -> Int        { date.days-in-month }
+    iso-week      -> (Int, Int) { date.iso-week      }
+    hour          -> Int        { time.hour          }
+    minute        -> Int        { time.minute        }
+    second        -> Int        { time.second        }
+    nanosecond    -> Int        { time.nanosecond    }
+
+    with(
+        year:       ?Int = nil,
+        month:      ?Int = nil,
+        day:        ?Int = nil,
+        hour:       ?Int = nil,
+        minute:     ?Int = nil,
+        second:     ?Int = nil,
+        nanosecond: ?Int = nil
+    ) -> DateTime {
+        date.with(year, month, day).at(time.with(hour, minute, second, nanosecond))
     }
 
-    let values = possible ? possible : guesses
-    if #possible == 1 {
-        return possible[0]
-    }
-    if #possible == 0 && disambiguation == 'reject' {
-        throw ValueError("local time {dt} does not exist in {zone}")
-    }
-    if #possible > 1 && disambiguation == 'reject' {
-        throw ValueError("local time {dt} is ambiguous in {zone}")
-    }
-    let earlier? = disambiguation == 'earlier'
-                || (disambiguation == 'compatible' && #possible > 0)
-    let result = earlier? ? values.min() : values.max()
-    result ?? throw ValueError("no UTC offset found for '{zone}'")
-}
-
-fn __resolve-zoned-date-time(dt: PlainDateTime, zone: String,
-                            disambiguation: String = 'compatible') -> ZonedDateTime {
-    let seconds = __resolve-zoned-seconds(dt, zone, disambiguation)
-    ZonedDateTime(seconds * 1000000000 + __fraction(dt), zone)
-}
-
-fn __format-offset(seconds: Int) -> String {
-    let sign = seconds < 0 ? '-' : '+'
-    let value = seconds.abs
-    let h = value / 3600
-    let m = (value % 3600) / 60
-    let s = value % 60
-    s == 0 ? "{sign}{h:02}:{m:02}" : "{sign}{h:02}:{m:02}:{s:02}"
-}
-
-fn __system-time-zone-id() -> String {
-    if let $tz = getenv('TZ') {
-        let tz = tz.starts?(':') ? tz[1;] : tz
-        if tz {
-            return tz
-        }
-    }
-#|if !__windows__
-    try {
-        let resolved = "{Path('/etc/localtime').resolve}"
-        if let $i = resolved.search('/zoneinfo/') {
-            return resolved[i + 10;]
-        }
-    } catch _ {}
-    try {
-        let tz = Path('/etc/timezone').read-text().trim()
-        if tz {
-            return tz
-        }
-    } catch _ {}
-#|]
-    'UTC'
-}
-
-fn __normalize-time-zone-id(zone: String) -> String {
-    if zone == 'UTC' || zone == 'Etc/UTC' || zone == 'GMT' || zone == 'Z' {
-        return 'UTC'
-    }
-    if let $fixed = __fixed-offset-seconds(zone) {
-        return __format-offset(fixed)
-    }
-#|if !__windows__
-    for root-name in ['/usr/share/zoneinfo', '/usr/share/lib/zoneinfo', '/var/db/timezone/zoneinfo'] {
-        let current = Path(root-name)
-        continue if !current.dir?
-        let actual: Array[String] = []
-        let found = true
-        for component in zone.split('/') {
-            found = false
-            for current.ls() {
-                if it.name.lower() == component.lower() {
-                    actual.push(it.name)
-                    current = it
-                    found = true
-                    break
-                }
-            }
-            break if !found
-        }
-        if found && current.file? {
-            return actual.join('/')
-        }
-    }
-#|]
-    zone
-}
-
-let __time-zone-links: Dict[String, String] | nil = nil
-
-fn __linked-time-zone-id(zone: String) -> String {
-#|if !__windows__
-    if __time-zone-links == nil {
-        let links: Dict[String, String] = %{}
-        for ['/usr/share/zoneinfo/tzdata.zi', '/var/db/timezone/zoneinfo/tzdata.zi'] {
-            let file = Path(it)
-            continue if !file.exists?
-            for line in file.read-text().split('\n') {
-                continue if !line.starts?('L ')
-                let fields = line.split(/\s+/)
-                if #fields == 3 {
-                    links[fields[2]] = fields[1]
-                }
-            }
-            break
-        }
-        __time-zone-links = links
-    }
-    let links = __time-zone-links ?? %{}
-    return links[zone] ?? zone
-#|else
-    zone
-#|]
-}
-
-fn __time-zone-equivalence-key(zone: String) -> String {
-    let normalized = __normalize-time-zone-id(zone)
-    if normalized == 'UTC' {
-        return 'iana:UTC'
-    }
-    if let $fixed = __fixed-offset-seconds(normalized) {
-        return "offset:{fixed}"
-    }
-#|if !__windows__
-    let linked = __linked-time-zone-id(normalized)
-    for ['/usr/share/zoneinfo', '/usr/share/lib/zoneinfo', '/var/db/timezone/zoneinfo'] {
-        let file = Path(it) / linked
-        if file.exists? {
-            try { return "iana:{file.resolve}" } catch _ {}
-        }
-    }
-#|]
-    "iana:{__linked-time-zone-id(normalized).lower()}"
-}
-
-pub class ZonedDateTime {
-    __epoch-nanos: Int
-    time-zone-id: String
-
-    init(epoch-nanoseconds: Int, time-zone: String) {
-        let time-zone = __normalize-time-zone-id(time-zone)
-        /* Validate eagerly so invalid identifiers cannot create latent values. */
-        __offset-seconds-at(epoch-nanoseconds / 1000000000, time-zone)
-        __epoch-nanos = epoch-nanoseconds
-        time-zone-id = time-zone
+    zoned(zone: Zone | String = Zone.local, prefer: String = 'compatible') -> Zoned {
+        let z = Zone(zone)
+        Zoned(z.resolve(self, prefer), z)
     }
 
-    static from(s: String, disambiguation: String = 'compatible', offset-option: String = 'reject') -> ZonedDateTime {
-        if !s.ends?(']') {
-            throw ValueError("ZonedDateTime string requires a time zone: '{s}'")
-        }
-        let open = s.searchr('[') ?? throw ValueError("invalid ZonedDateTime string: '{s}'")
-        let zone = s[open + 1;]
-        zone = zone[;-1]
-        let prefix = s[;open]
-        if !zone {
-            throw ValueError("invalid ZonedDateTime string: '{s}'")
-        }
+    floor(unit: TimeDelta) -> DateTime { unwall(floor-to(wall(self), day-unit(unit))) }
+    ceil(unit: TimeDelta)  -> DateTime { unwall(ceil-to(wall(self),  day-unit(unit))) }
+    round(unit: TimeDelta) -> DateTime { unwall(round-to(wall(self), day-unit(unit))) }
 
-        if prefix.ends?('Z') || prefix.ends?('z') {
-            return ZonedDateTime(Instant.from(prefix).epoch-nanoseconds, zone)
-        }
-
-        let has-offset = false
-        let offset-seconds = 0
-        let date-time = prefix
-        if #prefix >= 6 {
-            let sign-index = #prefix - 6
-            if (prefix[sign-index] == '+' || prefix[sign-index] == '-') && prefix[#prefix - 3] == ':' {
-                has-offset = true
-                offset-seconds = __fixed-offset-seconds(prefix[sign-index;])
-                    ?? throw ValueError("invalid UTC offset in '{s}'")
-                date-time = prefix[;sign-index]
-            }
-        }
-        let dt = PlainDateTime.from(date-time)
-        if !has-offset {
-            return __resolve-zoned-date-time(dt, zone, disambiguation)
-        }
-        if offset-option != 'use' && offset-option != 'ignore'
-        && offset-option != 'prefer' && offset-option != 'reject' {
-            throw ValueError("invalid offset option: '{offset-option}'")
-        }
-        if offset-option == 'ignore' {
-            return __resolve-zoned-date-time(dt, zone, disambiguation)
-        }
-        let wall = __date-to-epoch-days(dt.year, dt.month, dt.day) * 86400000000000
-                 + dt.to-plain-time().total-nanos()
-        let instant = wall - offset-seconds * 1000000000
-        let valid = __offset-seconds-at(instant / 1000000000, zone) == offset-seconds
-        if valid || offset-option == 'use' { return ZonedDateTime(instant, zone) }
-        if offset-option == 'prefer' { return __resolve-zoned-date-time(dt, zone, disambiguation) }
-        throw ValueError("UTC offset does not match time zone in '{s}'")
+    until(other: DateTime, largest: Unit = YEAR) -> Period {
+        difference(self, other, largest)
     }
 
-    static compare(a: ZonedDateTime, b: ZonedDateTime) -> Int {
-        a.__epoch-nanos <=> b.__epoch-nanos
+    since(other: DateTime, largest: Unit = YEAR) -> Period {
+        difference(other, self, largest)
     }
 
-    __plain -> PlainDateTime { __zoned-plain-date-time(__epoch-nanos, time-zone-id) }
-    year -> Int { __plain.year }
-    month -> Int { __plain.month }
-    day -> Int { __plain.day }
-    hour -> Int { __plain.hour }
-    minute -> Int { __plain.minute }
-    second -> Int { __plain.second }
-    millisecond -> Int { __plain.millisecond }
-    microsecond -> Int { __plain.microsecond }
-    nanosecond -> Int { __plain.nanosecond }
-    epoch-milliseconds -> Int { __epoch-nanos / 1000000 }
-    epoch-nanoseconds -> Int { __epoch-nanos }
-    offset-nanoseconds -> Int { __offset-seconds-at(__epoch-nanos / 1000000000, time-zone-id) * 1000000000 }
-    offset -> String { __format-offset(offset-nanoseconds / 1000000000) }
-    day-of-week -> Int { __plain.day-of-week }
-    day-of-year -> Int { __plain.day-of-year }
-    week-of-year -> Int { __plain.week-of-year }
-    year-of-week -> Int { __plain.year-of-week }
-    month-code -> String { "M{month:02}" }
-    calendar-id -> String { 'iso8601' }
-    days-in-week -> Int { 7 }
-    months-in-year -> Int { 12 }
-    days-in-month -> Int { __plain.days-in-month }
-    days-in-year -> Int { __plain.days-in-year }
-    in-leap-year -> Bool { __plain.in-leap-year }
-
-    hours-in-day -> Float {
-        let start = start-of-day()
-        let tomorrow = start.to-plain-date().add(Duration(days=1))
-                            .to-zoned-date-time(time-zone-id)
-        (tomorrow.__epoch-nanos - start.__epoch-nanos) / 3600000000000.0
+    relative(to: ?DateTime = nil, parts: Int = 1, largest: Unit = YEAR) -> String {
+        ::relative(self, to, parts, largest)
     }
 
-    `with`(
-        year: ?Int = nil, month: ?Int = nil, day: ?Int = nil,
-        hour: ?Int = nil, minute: ?Int = nil, second: ?Int = nil,
-        millisecond: ?Int = nil, microsecond: ?Int = nil, nanosecond: ?Int = nil,
-        disambiguation: String = 'compatible'
-    ) -> ZonedDateTime {
-        __plain.with(year=year, month=month, day=day, hour=hour, minute=minute,
-                     second=second, millisecond=millisecond, microsecond=microsecond,
-                     nanosecond=nanosecond).to-zoned-date-time(time-zone-id, disambiguation)
+    +(p: Period) -> DateTime {
+        shifted(date, p.months, p.days).at(time) + p.time
     }
 
-    with-plain-time(time: PlainTime = cast(PlainTime)(0, 0, 0), disambiguation: String = 'compatible') -> ZonedDateTime {
-        to-plain-date().to-zoned-date-time(time-zone-id, time, disambiguation)
+    +(d: TimeDelta) -> DateTime {
+        unwall(wall(self) + d)
     }
 
-    with-time-zone(time-zone: String) -> ZonedDateTime {
-        ZonedDateTime(__epoch-nanos, time-zone)
+    -(p: Period) -> DateTime {
+        self + -p
     }
 
-    add(dur: Duration) -> ZonedDateTime {
-        let local = __plain.add(Duration(years=dur.years, months=dur.months,
-                                         weeks=dur.weeks, days=dur.days))
-        let result = local.to-zoned-date-time(time-zone-id)
-        result = ZonedDateTime(result.__epoch-nanos
-            + dur.hours * 3600000000000 + dur.minutes * 60000000000
-            + dur.seconds * 1000000000 + dur.milliseconds * 1000000
-            + dur.microseconds * 1000 + dur.nanoseconds, time-zone-id)
-        result
+    -(d: TimeDelta) -> DateTime {
+        self + -d
     }
 
-    subtract(dur: Duration) -> ZonedDateTime { add(dur.negated()) }
-    until(other: ZonedDateTime) -> Duration { to-instant().until(other.to-instant(), 'hour') }
-    since(other: ZonedDateTime) -> Duration { other.until(self) }
-    equals(other: ZonedDateTime) -> Bool {
-        __epoch-nanos == other.__epoch-nanos
-        && __time-zone-equivalence-key(time-zone-id) == __time-zone-equivalence-key(other.time-zone-id)
-    }
-    start-of-day() -> ZonedDateTime { to-plain-date().to-zoned-date-time(time-zone-id) }
-    to-instant() -> Instant { Instant(__epoch-nanos) }
-    to-plain-date() -> PlainDate { __plain.to-plain-date() }
-    to-plain-time() -> PlainTime { __plain.to-plain-time() }
-    to-plain-date-time() -> PlainDateTime { __plain }
-
-    relative(to: Instant | ZonedDateTime | nil = nil, parts: Int = 1,
-             largest-unit: String = 'year', time-zone: ?String = nil) -> String {
-        ::relative(self, to, parts, largest-unit, time-zone)
+    -(other: DateTime) -> TimeDelta {
+        wall(self) - wall(other)
     }
 
-    __str__() -> String { "{__plain}{offset}[{time-zone-id}]" }
-}
-
-fn ==(a: ZonedDateTime, b: ZonedDateTime) -> Bool { a.equals(b) }
-fn <(a: ZonedDateTime, b: ZonedDateTime) -> Bool { a.epoch-nanoseconds < b.epoch-nanoseconds }
-fn >(a: ZonedDateTime, b: ZonedDateTime) -> Bool { b < a }
-fn <=(a: ZonedDateTime, b: ZonedDateTime) -> Bool { !(b < a) }
-fn >=(a: ZonedDateTime, b: ZonedDateTime) -> Bool { !(a < b) }
-fn +(a: ZonedDateTime, b: Duration) -> ZonedDateTime { a.add(b) }
-fn -(a: ZonedDateTime, b: Duration) -> ZonedDateTime { a.subtract(b) }
-fn -(a: ZonedDateTime, b: ZonedDateTime) -> Duration { b.until(a) }
-
-fn __duration-nanoseconds-relative(dur: Duration, relative-to: PlainDate | ZonedDateTime | nil) -> Int {
-    let has-calendar-units = dur.years != 0 || dur.months != 0 || dur.weeks != 0
-    match relative-to {
-        zoned: ZonedDateTime => {
-            if has-calendar-units || dur.days != 0 {
-                return zoned.add(dur).epoch-nanoseconds - zoned.epoch-nanoseconds
-            }
-        },
-        _ => {}
-    }
-    if !has-calendar-units {
-        return dur.total-nanoseconds
-    }
-    if relative-to == nil {
-        throw ValueError('a relative date is required for years, months, or weeks')
-    }
-    match relative-to {
-        date: PlainDate => {
-            let start = date.to-plain-date-time()
-            let end = start.add(dur)
-            let start-ns = __date-to-epoch-days(start.year, start.month, start.day) * 86400000000000
-                         + start.to-plain-time().total-nanos()
-            let end-ns = __date-to-epoch-days(end.year, end.month, end.day) * 86400000000000
-                       + end.to-plain-time().total-nanos()
-            end-ns - start-ns
-        },
-        zoned: ZonedDateTime => zoned.add(dur).epoch-nanoseconds - zoned.epoch-nanoseconds
-    }
-}
-
-/* ============================================================================
- * PlainYearMonth
- * ============================================================================ */
-
-pub class PlainYearMonth {
-    year:  Int
-    month: Int
-
-    init(year: Int, month: Int) {
-        if month < 1 || month > 12 {
-            throw ValueError("month must be 1..12, got {month}")
-        }
-        self.year = year
-        self.month = month
+    <=>(other: DateTime) -> Int {
+        wall(self) <=> wall(other)
     }
 
-    static compare(a: PlainYearMonth, b: PlainYearMonth) -> Int {
-       (a.year, a.month) <=> (b.year, b.month)
+    ==(other: DateTime) -> Bool {
+        date == other.date && time == other.time
     }
 
-    static from(s: String) -> PlainYearMonth {
-        let parts = s.split('-')
-        if #parts != 2 {
-            throw ValueError("invalid PlainYearMonth string: '{s}'")
-        }
-        PlainYearMonth(__parse-int(parts[0]), __parse-int(parts[1]))
+    __hash__() -> Int {
+        ty.hash((date.epoch-day, int(time.since-midnight)))
     }
 
-    days-in-month -> Int { __days-in-month(year, month) }
-    days-in-year -> Int { __days-in-year(year) }
-    in-leap-year -> Bool { __is-leap-year(year) }
-    months-in-year -> Int { 12 }
-    month-code -> String { "M{month:02}" }
-    calendar-id -> String { 'iso8601' }
-
-    with(year: ?Int = nil, month: ?Int = nil) -> PlainYearMonth {
-        PlainYearMonth(year ?? self.year, month ?? self.month)
+    format(spec: String) -> String {
+        chrono.format-civil(spec, date.epoch-day, int(time.since-midnight))
     }
 
-    add(dur: Duration) -> PlainYearMonth {
-        let total = (year * 12 + (month - 1)) + dur.months + dur.years * 12
-        let y = total >= 0 ? total / 12 : (total - 11) / 12
-        let m = total - y * 12 + 1
-        PlainYearMonth(y, m)
-    }
-
-    subtract(dur: Duration) -> PlainYearMonth {
-        add(dur.negated())
-    }
-
-    until(other: PlainYearMonth) -> Duration {
-        let months = (other.year - year) * 12 + (other.month - month)
-        Duration(months=months)
-    }
-
-    since(other: PlainYearMonth) -> Duration {
-        other.until(self)
-    }
-
-    equals(other: PlainYearMonth) -> Bool {
-        year == other.year && month == other.month
-    }
-
-    to-plain-date(day: Int = 1) -> PlainDate {
-        let d = day > days-in-month ? days-in-month : day
-        PlainDate(year, month, d)
+    __fmt__(spec: String, w: Int) -> String {
+        formatted(self, spec, w)
     }
 
     __str__() -> String {
-        "{__pad4(year)}-{__pad2(month)}"
+        chrono.format-civil('%FT%T%.f', date.epoch-day, int(time.since-midnight))
     }
 }
 
-fn ==(a: PlainYearMonth, b: PlainYearMonth) -> Bool { a.equals(b) }
+pub class Zone {
+    name: String
 
-fn <(a: PlainYearMonth, b: PlainYearMonth) -> Bool {
-    if a.year != b.year {
-        return a.year < b.year
-    }
-    a.month < b.month
-}
-
-fn >(a: PlainYearMonth, b: PlainYearMonth) -> Bool { b < a }
-fn <=(a: PlainYearMonth, b: PlainYearMonth) -> Bool { !(b < a) }
-fn >=(a: PlainYearMonth, b: PlainYearMonth) -> Bool { !(a < b) }
-
-/* ============================================================================
- * PlainMonthDay
- * ============================================================================ */
-
-pub class PlainMonthDay {
-    month: Int
-    day:   Int
-
-    init(month: Int, day: Int) {
-        if month < 1 || month > 12 {
-            throw ValueError("month must be 1..12, got {month}")
+    init(zone: Zone | String | TimeDelta) {
+        self.name = match zone {
+            z: Zone      => z.name,
+            d: TimeDelta => chrono.zone(offset-text(d)) ?? throw ValueError("invalid UTC offset: {d}"),
+            s: String    => chrono.zone(s)              ?? throw ValueError("unknown time zone: '{s}'")
         }
-        /* Validate against max possible (leap year for Feb) */
-        let max = __days-in-month(2000, month)
-        if day < 1 || day > max {
-            throw ValueError("day must be 1..{max} for month {month}, got {day}")
-        }
-        self.month = month
-        self.day = day
     }
 
-    static from(s: String) -> PlainMonthDay {
-        /* Parse --MM-DD */
-        let str = s
-        if str.starts?('--') {
-            str = str[2;]
-        }
-        let parts = str.split('-')
-        if #parts != 2 {
-            throw ValueError("invalid PlainMonthDay string: '{s}'")
-        }
-        PlainMonthDay(__parse-int(parts[0]), __parse-int(parts[1]))
+    static local -> Zone {
+        Zone(chrono.zone() ?? 'UTC')
     }
 
-    with(month: ?Int = nil, day: ?Int = nil) -> PlainMonthDay {
-        PlainMonthDay(month ?? self.month, day ?? self.day)
+    offset(t: Instant) -> TimeDelta {
+        chrono.utc-offset(t, name)
     }
 
-    equals(other: PlainMonthDay) -> Bool {
-        month == other.month && day == other.day
+    abbrev(t: Instant) -> String {
+        chrono.zonetime(t, name).?zone ?? ''
     }
 
-    month-code -> String { "M{month:02}" }
-    calendar-id -> String { 'iso8601' }
+    dst?(t: Instant) -> Bool {
+        chrono.zonetime(t, name).?isdst ?? false
+    }
 
-    to-plain-date(year: Int) -> PlainDate {
-        let d = day
-        let max = __days-in-month(year, month)
-        if d > max {
-            d = max
-        }
-        PlainDate(year, month, d)
+    resolve(dt: DateTime, prefer: String = 'compatible', hint: ?TimeDelta = nil) -> Instant {
+        chrono.localize(dt.date.epoch-day, int(dt.time.since-midnight), name, prefer, hint)
+    }
+
+    ==(z: Zone) -> Bool {
+        name == z.name
+    }
+
+    __hash__() -> Int {
+        ty.hash(name)
     }
 
     __str__() -> String {
-        "{__pad2(month)}-{__pad2(day)}"
+        name
     }
 }
 
-fn ==(a: PlainMonthDay, b: PlainMonthDay) -> Bool { a.equals(b) }
+pub UTC: Zone = Zone('UTC')
 
-/* ============================================================================
- * Convenience functions + unit constants
- * ============================================================================ */
+pub class Zoned {
+    instant: Instant
+    zone:    Zone
 
-pub fn instant-now() -> Instant {
-    Instant.of(time.time())
-}
-
-fn __local-dt() -> PlainDateTime {
-    instant-now().to-zoned-date-time-iso(__system-time-zone-id()).to-plain-date-time()
-}
-
-/* now() returns the current local date-time */
-pub fn now() -> PlainDateTime { __local-dt() }
-
-/* today() returns the current local date */
-pub fn today() -> PlainDate {
-    let dt = __local-dt()
-    PlainDate(dt.year, dt.month, dt.day)
-}
-
-/* yesterday() / tomorrow() */
-pub fn yesterday() -> PlainDate { today().yesterday }
-pub fn tomorrow() -> PlainDate { today().tomorrow }
-
-/* utc-now() returns the current UTC date-time */
-pub fn utc-now() -> PlainDateTime { instant-now().to-plain-date-time-utc() }
-
-/* Unit constants — use with arithmetic: now() + 3*HOUR, today() - 2*WEEK */
-pub NSEC   = Duration(nanoseconds=1)
-pub USEC   = Duration(microseconds=1)
-pub MSEC   = Duration(milliseconds=1)
-pub SEC    = Duration(seconds=1)
-pub MINUTE = Duration(minutes=1)
-pub HOUR   = Duration(hours=1)
-pub DAY    = Duration(days=1)
-pub WEEK   = Duration(weeks=1)
-
-pub class Now {
-    static instant() -> Instant { instant-now() }
-    static time-zone-id() -> String { __system-time-zone-id() }
-    static zoned-date-time-iso(time-zone: String = __system-time-zone-id()) -> ZonedDateTime {
-        instant-now().to-zoned-date-time-iso(time-zone)
-    }
-    static plain-date-time-iso(time-zone: String = __system-time-zone-id()) -> PlainDateTime {
-        zoned-date-time-iso(time-zone).to-plain-date-time()
-    }
-    static plain-date-iso(time-zone: String = __system-time-zone-id()) -> PlainDate {
-        zoned-date-time-iso(time-zone).to-plain-date()
-    }
-    static plain-time-iso(time-zone: String = __system-time-zone-id()) -> PlainTime {
-        zoned-date-time-iso(time-zone).to-plain-time()
-    }
-    static plain-date-time-utc() -> PlainDateTime { instant-now().to-plain-date-time-utc() }
-    static plain-date-utc() -> PlainDate { let dt = utc-now(); PlainDate(dt.year, dt.month, dt.day) }
-    static plain-time-utc() -> PlainTime { let dt = utc-now(); PlainTime(dt.hour, dt.minute, dt.second, dt.millisecond, dt.microsecond, dt.nanosecond) }
-    static plain-date-time-local() -> PlainDateTime { __local-dt() }
-    static plain-date-local() -> PlainDate { today() }
-    static plain-time-local() -> PlainTime { let dt = __local-dt(); PlainTime(dt.hour, dt.minute, dt.second) }
-}
-
-pub use RelativeDate = PlainDate | PlainDateTime | Instant | ZonedDateTime
-
-use ExactDate = Instant | ZonedDateTime
-
-class RelativePoint {
-    plain:    PlainDateTime
-    seconds:  Int
-    fraction: Int
-    zone:     ?String
-
-    static civil(value: PlainDateTime) -> RelativePoint {
-        RelativePoint(value, __wall-seconds(value), __fraction(value), nil)
+    init(instant: Instant, zone: Zone | String = Zone.local) {
+        self.instant = instant
+        self.zone    = Zone(zone)
     }
 
-    static exact(value: ExactDate, zone: String) -> RelativePoint {
-        let (seconds, fraction) = __divmod(value.epoch-nanoseconds, 1000000000)
-        let local = seconds + __offset-seconds-at(seconds, zone)
-        RelativePoint(__plain-from-seconds(local, fraction), seconds, fraction, zone)
+    static parse(
+        text:   String,
+        format: ?String = nil,
+        zone:   Zone | String | nil = nil,
+        prefer: String = 'compatible'
+    ) -> Zoned {
+        zoned-of(parsed(text, format), zone, prefer)
+            ?? throw ValueError("no time zone or UTC offset in '{text}'")
     }
 
-    compare(other: RelativePoint) -> Int {
-        seconds == other.seconds
-            ? fraction <=> other.fraction
-            : seconds <=> other.seconds
+    offset        -> TimeDelta  { zone.offset(instant)                   }
+    datetime      -> DateTime   { unwall(instant - EPOCH + offset)       }
+    date          -> Date       { datetime.date          }
+    time          -> TimeOfDay  { datetime.time          }
+    year          -> Int        { datetime.year          }
+    month         -> Int        { datetime.month         }
+    day           -> Int        { datetime.day           }
+    weekday       -> Int        { datetime.weekday       }
+    day-of-year   -> Int        { datetime.day-of-year   }
+    days-in-month -> Int        { datetime.days-in-month }
+    iso-week      -> (Int, Int) { datetime.iso-week      }
+    hour          -> Int        { datetime.hour          }
+    minute        -> Int        { datetime.minute        }
+    second        -> Int        { datetime.second        }
+    nanosecond    -> Int        { datetime.nanosecond    }
+    abbrev        -> String     { zone.abbrev(instant)   }
+    dst?          -> Bool       { zone.dst?(instant)     }
+
+    start-of-day -> Zoned {
+        date.zoned(zone)
     }
 
-    advance(months: Int = 0, days: Int = 0) -> RelativePoint {
-        if months == 0 && days == 0 {
-            return self
-        }
-
-        let date = plain.to-plain-date().add(Duration(months: months, days: days))
-        let local = date.to-plain-date-time(plain.to-plain-time())
-        let seconds = zone ? __resolve-zoned-seconds(local, zone) : __wall-seconds(local)
-        let adjusted = zone ? seconds + __offset-seconds-at(seconds, zone) : seconds
-        RelativePoint(__plain-from-seconds(adjusted, fraction), seconds, fraction, zone)
+    day-length -> TimeDelta {
+        (date + 1d).zoned(zone) - start-of-day
     }
 
-    seconds-until(other: RelativePoint) -> Int {
-        other.seconds - seconds - int(other.fraction < fraction)
+    with-zone(zone: Zone | String) -> Zoned {
+        Zoned(instant, zone)
     }
-}
 
-fn __relative-unit(unit: String) -> Int {
-    match unit {
-        'year'   => 0,
-        'month'  => 1,
-        'week'   => 2,
-        'day'    => 3,
-        'hour'   => 4,
-        'minute' => 5,
-        'second' => 6,
-        _        => throw ValueError("invalid relative-date unit: '{unit}'"),
+    with(
+        year:       ?Int = nil,
+        month:      ?Int = nil,
+        day:        ?Int = nil,
+        hour:       ?Int = nil,
+        minute:     ?Int = nil,
+        second:     ?Int = nil,
+        nanosecond: ?Int = nil,
+        prefer:     String = 'compatible'
+    ) -> Zoned {
+        relocal(self, datetime.with(year, month, day, hour, minute, second, nanosecond), prefer)
     }
-}
 
-fn __relative-reference(value: RelativeDate) -> RelativeDate {
-    match value {
-        date: PlainDate     => today(),
-        date: PlainDateTime => now(),
-        date: ExactDate     => instant-now(),
+    floor(unit: TimeDelta) -> Zoned { snapped(self, unit, floor-to) }
+    ceil(unit: TimeDelta)  -> Zoned { snapped(self, unit, ceil-to)  }
+    round(unit: TimeDelta) -> Zoned { snapped(self, unit, round-to) }
+
+    until(other: Zoned, largest: Unit = YEAR) -> Period {
+        difference(self, other, largest)
     }
-}
 
-fn __relative-zone(value: ExactDate) -> ?String {
-    if let z: ZonedDateTime = value {
-        z.time-zone-id
+    since(other: Zoned, largest: Unit = YEAR) -> Period {
+        difference(other, self, largest)
+    }
+
+    relative(to: Zoned | Instant | nil = nil, parts: Int = 1, largest: Unit = YEAR) -> String {
+        ::relative(self, to, parts, largest)
+    }
+
+    +(p: Period) -> Zoned {
+        let moved = (p.months == 0 && p.days == 0)
+                  ? self
+                  : Zoned(zone.resolve(shifted(date, p.months, p.days).at(time)), zone)
+
+        moved + p.time
+    }
+
+    +(d: TimeDelta) -> Zoned {
+        Zoned(instant + d, zone)
+    }
+
+    -(p: Period) -> Zoned {
+        self + -p
+    }
+
+    -(d: TimeDelta) -> Zoned {
+        self + -d
+    }
+
+    -(other: Zoned) -> TimeDelta {
+        instant - other.instant
+    }
+
+    <=>(other: Zoned) -> Int {
+        instant <=> other.instant
+    }
+
+    ==(other: Zoned) -> Bool {
+        instant == other.instant && zone == other.zone
+    }
+
+    __hash__() -> Int {
+        ty.hash((instant, zone.name))
+    }
+
+    format(spec: String) -> String {
+        chrono.format(instant, spec, zone.name)
+    }
+
+    __fmt__(spec: String, w: Int) -> String {
+        formatted(self, spec, w)
+    }
+
+    __str__() -> String {
+        chrono.format(instant, '%FT%T%.f%:z[%Q]', zone.name)
     }
 }
 
-fn __relative-civil(a: PlainDateTime, b: PlainDateTime, zone: ?String)
-    -> (RelativePoint, RelativePoint) {
-    if zone != nil {
-        throw ValueError('a time zone requires Instant or ZonedDateTime values')
+fn relocal(z: Zoned, dt: DateTime, prefer: String = 'compatible') -> Zoned {
+    Zoned(z.zone.resolve(dt, prefer, z.offset), z.zone)
+}
+
+fn snapped(z: Zoned, unit: TimeDelta, f: (TimeDelta, TimeDelta) -> TimeDelta) -> Zoned {
+    if unit != 1d {
+        return relocal(z, unwall(f(wall(z.datetime), day-unit(unit))))
     }
-    (RelativePoint.civil(a), RelativePoint.civil(b))
+
+    let start = z.start-of-day
+
+    start + f(z - start, z.day-length)
 }
 
-fn __relative-exact(a: ExactDate, b: ExactDate, zone: ?String)
-    -> (RelativePoint, RelativePoint) {
-    let zone = zone ?? __relative-zone(b) ?? __relative-zone(a) ?? 'UTC'
-    (RelativePoint.exact(a, zone), RelativePoint.exact(b, zone))
+pub fn now(zone: Zone | String = Zone.local) -> Zoned {
+    Zoned(chrono.time(), zone)
 }
 
-fn __relative-points(value: RelativeDate, reference: RelativeDate, zone: ?String)
-    -> (RelativePoint, RelativePoint) {
-    match (value, reference) {
-        (a: PlainDate, b: PlainDate) => __relative-civil(
-            a.to-plain-date-time(), b.to-plain-date-time(), zone
-        ),
-        (a: PlainDateTime, b: PlainDateTime) => __relative-civil(a, b, zone),
-        (a: ExactDate, b: ExactDate)         => __relative-exact(a, b, zone),
-        _ => throw ValueError('relative dates require matching civil or exact types'),
+pub fn today(zone: Zone | String = Zone.local) -> Date {
+    now(zone).date
+}
+
+fn rank(unit: Unit) -> Int {
+    [YEAR, MONTH, WEEK, DAY, 1h, 1m, 1s].search(unit)
+        ?? throw ValueError("unit must be YEAR, MONTH, WEEK, DAY, 1h, 1m or 1s, got {unit}")
+}
+
+fn difference(a, b, largest: Unit) -> Period {
+    if a > b {
+        return -difference(b, a, largest)
     }
-}
 
-fn __relative-months(a: PlainDate, b: PlainDate) -> Int {
-    let months = (b.year - a.year) * 12 + b.month - a.month
-    max(0, months - int(b.day < a.day))
-}
+    let r = rank(largest)
 
-fn __relative-days(start: RelativePoint, end: RelativePoint) -> Int {
-    let a = start.plain
-    let b = end.plain
-    let correction = int(PlainTime.compare(a.to-plain-time(), b.to-plain-time()) > 0)
-    let days = max(0, a.to-plain-date().until(b.to-plain-date()).days - correction)
-    while days > 0 && start.advance(days: days).compare(end) > 0 {
-        days -= 1
+    if r > 3 {
+        return (a :: Date) ? throw ValueError('a Date difference needs a unit of at least a day')
+                           : Period(time: b - a)
     }
-    days
+
+    let da = a.date
+    let n  = max(0, whole-days(b.date - da))
+
+    while n > 0 && a + Period(days: n) > b {
+        n -= 1
+    }
+
+    let mid    = da + n * 1d
+    let span   = (mid.year - da.year) * 12 + mid.month - da.month - int(mid.day < da.day)
+    let months = (r <= 1) ? max(0, span) : 0
+    let days   = whole-days(mid - shifted(da, months, 0))
+    let p      = Period(months: months, days: days)
+
+    p + (b - (a + p))
 }
 
-fn __relative-parts*(start: RelativePoint, end: RelativePoint, largest: Int)
-    -> Generator[(Int, String)] {
-    let a = start.plain.to-plain-date()
-    let total-days = largest <= 3 ? __relative-days(start, end) : 0
-    let b = a.add(Duration(days: total-days))
-    let months = largest <= 1 ? __relative-months(a, b) : 0
-    let years = largest == 0 ? months / 12 : 0
-    yield (years, 'year')
-    yield (months - years * 12, 'month')
-
-    let days = a.add(Duration(months: months)).until(b).days
-    let weeks = largest <= 2 ? days / 7 : 0
-    yield (weeks, 'week')
-    yield (days - weeks * 7, 'day')
-
-    let cursor = start.advance(months: months, days: days)
-    let seconds = cursor.seconds-until(end)
-    for (unit, divisor); i in [('hour', 3600), ('minute', 60), ('second', 1)] {
-        continue if largest > i + 4
-        yield (seconds / divisor, unit)
-        seconds %= divisor
+fn zone-of(x: ?Moment) -> ?Zone {
+    match x {
+        z: Zoned => z.zone,
+        _        => nil
     }
 }
 
-fn __relative-phrase(n: Int, unit: String) -> String {
-    let plural = n == 1 ? '' : 's'
-    return "{n} {unit}{plural}"
+fn exact(t: Zoned | Time, zone: Zone) -> Zoned {
+    match t {
+        z: Zoned => z.with-zone(zone),
+        i        => Zoned(i, zone)
+    }
 }
 
-pub fn relative(value: RelativeDate, to: ?RelativeDate = nil, parts: Int = 1,
-                largest-unit: String = 'year', time-zone: ?String = nil) -> String {
-    if parts < 1 || parts > 7 {
-        throw ValueError('relative-date parts must be between 1 and 7')
+pub fn relative(
+    x:       Moment,
+    to:      ?Moment = nil,
+    parts:   Int = 1,
+    largest: Unit = YEAR,
+    zone:    Zone | String | nil = nil
+) -> String {
+    let z = Zone(zone ?? zone-of(to) ?? zone-of(x) ?? UTC)
+
+    bounded('parts', parts, 1, 7)
+
+    if zone != nil && (x :: Date | DateTime) {
+        throw ValueError("a time zone only applies to exact times, not {x}")
     }
 
-    let largest = __relative-unit(largest-unit)
-    let date-only? = value :: PlainDate
-    if date-only? && largest > 3 {
-        throw ValueError('a plain date requires day or larger units')
+    match (x, to) {
+        (a: Date,            nil)                => phrase(a, today(), parts, largest, 'today'),
+        (a: Date,            b: Date)            => phrase(a, b, parts, largest, 'today'),
+        (a: DateTime,        nil)                => phrase(a, now().datetime, parts, largest, 'now'),
+        (a: DateTime,        b: DateTime)        => phrase(a, b, parts, largest, 'now'),
+        (a: Zoned | Time,    nil)                => phrase(exact(a, z), now(z), parts, largest, 'now'),
+        (a: Zoned | Time,    b: Zoned | Time)    => phrase(exact(a, z), exact(b, z), parts, largest, 'now'),
+        _                                        => throw ValueError("cannot relate {x} to {to}")
+    }
+}
+
+fn phrase(a, b, parts: Int, largest: Unit, empty: String) -> String {
+    let past? = a < b
+    let p     = past? ? difference(a, b, largest) : difference(b, a, largest)
+    let r     = rank(largest)
+    let rest  = p.time
+    let clock = [0, 0, 0][;max(0, r - 4)]
+
+    for u in [1h, 1m, 1s][max(0, r - 4);] {
+        clock.push(tdiv(rest, u))
+        rest = tmod(rest, u)
     }
 
-    let reference = to ?? __relative-reference(value)
-    let (target, origin) = __relative-points(value, reference, time-zone)
-    let past? = target.compare(origin) < 0
-    let (start, end) = past? ? (target, origin) : (origin, target)
-    let words = [
-        __relative-phrase(n, unit)
-        for (n, unit) in __relative-parts(start, end, largest)
-        if n > 0
+    let years = (r == 0) ? p.months / 12 : 0
+    let weeks = (r <= 2) ? p.days / 7 : 0
+
+    let counts = [
+        years,
+        p.months - years * 12,
+        weeks,
+        p.days - weeks * 7,
+        *clock
     ]
-    if !words {
-        return date-only? ? 'today' : 'now'
+
+    let words = [
+        "{n} {unit}{(n == 1) ? '' : 's'}"
+        for (n, unit) in counts.zip(['year', 'month', 'week', 'day', 'hour', 'minute', 'second'])
+        if n > 0
+    ][;parts].join(', ')
+
+    !words ? empty
+  : past?  ? "{words} ago"
+  :          "in {words}"
+}
+
+fn formatted(x: Civil, spec: String, w: Int) -> String {
+    match spec.search('%') {
+        nil => "{x}".__fmt__(spec, w),
+        i   => x.format(spec[i;]).__fmt__(spec[;i], w)
+    }
+}
+
+fn parsed(text: String, format: ?String) -> chrono::Tm {
+    chrono.strptime(text, format)
+}
+
+fn civil-parsed(text: String, format: ?String) -> chrono::Tm {
+    let tm = parsed(text, format)
+
+    if tm.?zone == 'Z' {
+        throw ValueError("'{text}' is an exact time in UTC; use Zoned.parse() for it")
     }
 
-    let text = words[;parts].join(', ')
-    past? ? "{text} ago" : "in {text}"
+    tm
+}
+
+fn date-of(tm: chrono::Tm) -> ?Date {
+    let $y = tm.?year or return nil
+    let $m = tm.?mon  or return nil
+    let $d = tm.?mday or return nil
+    Date(y + 1900, m + 1, d)
+}
+
+fn time-of(tm: chrono::Tm) -> ?TimeOfDay {
+    let $h = tm.?hour or return nil
+    TimeOfDay(h, tm.?min ?? 0, min(tm.?sec ?? 0, 59), tm.?nsec ?? 0)
+}
+
+fn zoned-at(
+    dt:     DateTime,
+    offset: ?TimeDelta,
+    abbrev: ?String,
+    tz:     ?String,
+    zone:   Zone | String | nil,
+    prefer: String
+) -> ?Zoned {
+    let exact = (o: TimeDelta) -> EPOCH + wall(dt) - o
+
+    match (tz, offset) {
+        (nil, nil) => match zone { nil => nil, $z => dt.zoned(z, prefer) },
+        (nil, $o)  => Zoned(exact(o), (abbrev in UTC-NAMES) ? UTC : Zone(o)),
+        ($z,  nil) => dt.zoned(z, prefer),
+        ($z,  $o)  => Zoned(exact(o), z)
+    }
+}
+
+fn zoned-of(tm: chrono::Tm, zone: Zone | String | nil, prefer: String = 'compatible') -> ?Zoned {
+    let d      = date-of(tm) ?? return nil
+    let offset = match tm.?gmtoff { nil => nil, $s => s * 1s }
+    zoned-at(d.at(time-of(tm) ?? MIDNIGHT), offset, tm.?zone, tm.?tz, zone, prefer)
+}
+
+fn name-index(names: Array[String], s: String) -> Int {
+    names.map(\_[;3].lower()).search(s[;3].lower())! + 1
+}
+
+fn fuzzy-offset(text: String) -> TimeDelta {
+    let s = text.upper()
+    let o = match s.match(/^(?:UTC|GMT|UT)([+-])(\d{1,2})(?::?(\d{2}))?$/) {
+        [_, sign, h, ?m] => "{sign}{h.lpad(2, '0')}{m ?? ''}",
+        _                => s
+    }
+
+    let tm = chrono.strptime(o, o.match?(/^[A-Z]/) ? '%Z' : '%z')
+
+    (tm.?gmtoff ?? 0) * 1s
+}
+
+class Scan {
+    zone:   Zone
+    base:   ?Date      = nil
+    tz:     ?String    = nil
+    month:  ?Int       = nil
+    clock:  ?TimeOfDay = nil
+    offset: ?TimeDelta = nil
+    abbrev: ?String    = nil
+
+    init(zone: Zone) {
+        self.zone = zone
+    }
+
+    home -> Zone | String {
+        tz ?? zone
+    }
+
+    named-zone(g: Array[String]) -> String {
+        let [_, a, ?b] = g
+        tz = a || b
+        ' '
+    }
+
+    time-of-day(g: Array[String]) -> String {
+        let [_, h, mi, ?sec, ?fr, ?ap, ?o] = g
+        let hour = decimal(h)
+
+        clock = TimeOfDay(
+            ap ? hour % 12 + ((ap == 'p') ? 12 : 0) : hour,
+            decimal(mi),
+            min(num(sec), 59),
+            nanos(fr)
+        )
+
+        offset = o ? fuzzy-offset((o)!) : nil
+        abbrev = o.?upper()
+
+        ' '
+    }
+
+    relative-day(g: Array[String]) -> String {
+        base = today(home) + match g[1] { 'tomorrow' => 1d, 'yesterday' => -1d, _ => 0d }
+        ' '
+    }
+
+    month-name(g: Array[String]) -> String {
+        month = name-index(MONTHS, g[1])
+        ' '
+    }
+
+    calendar(nums: Array[String], day-first?: Bool) -> ?Date {
+        let n      = decimal
+        let anchor = base ?? today(home)
+        let year   = (s: String) -> (#s <= 2) ? n(s) + ((n(s) < 69) ? 2000 : 1900) : n(s)
+        let big?   = (s: String) -> #s > 2 || n(s) > 31
+        let dmy?   = (s: String) -> day-first? || n(s) > 12
+
+        match (nums, month) {
+            ([], nil) and (base != nil || clock != nil) => anchor,
+            ([s], nil) and #s == 8       => Date(n(s[;4]), n(s[4;6]), n(s[6;])),
+            ([a, b, c], nil) and big?(a) => Date(n(a), n(b), n(c)),
+            ([a, b, c], nil) and dmy?(a) => Date(year(c), n(b), n(a)),
+            ([a, b, c], nil)             => Date(year(c), n(a), n(b)),
+            ([a, b], nil) and big?(a)    => Date(n(a), n(b), 1),
+            ([a, b], nil) and dmy?(a)    => Date(anchor.year, n(b), n(a)),
+            ([a, b], nil)                => Date(anchor.year, n(a), n(b)),
+            ([a, b], $m) and big?(a)     => Date(year(a), m, n(b)),
+            ([a, b], $m)                 => Date(year(b), m, n(a)),
+            ([a], $m) and big?(a)        => Date(year(a), m, 1),
+            ([a], $m)                    => Date(anchor.year, m, n(a)),
+            _                            => nil
+        }
+    }
+
+    finish(nums: Array[String], day-first?: Bool) -> ?Zoned {
+        let d = calendar(nums, day-first?) ?? return nil
+        zoned-at(d.at(clock ?? MIDNIGHT), offset, abbrev, tz, zone, 'compatible')
+    }
+}
+
+const FUZZY-ZONE = /
+    \[ ([^\]]+) \]
+  | \b ([A-Z][A-Za-z_]+ \/ [A-Za-z_\/+-]+) \b
+/x
+
+const FUZZY-TIME = /
+    (?<! [\d:] )
+    (\d{1,2}) : (\d{2})
+    (?: : (\d{2}) (?: [.,] (\d{1,9}) )? )?
+    \s* (?: ([ap]) \.? m \.? )?
+    (?:
+        \s*
+        (   z
+        |   [+-] \d{2} (?: :? \d{2} )?
+        |   (?: utc | gmt | ut ) (?: [+-] \d{1,2} (?: :? \d{2} )? )?
+        |   [ecmp] [sd] t
+        )
+        \b
+    )?
+/x
+
+const FUZZY-MONTH = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?/
+
+fn guess(text: String, zone: Zone, day-first?: Bool) -> ?Zoned {
+    if let $tm = (try { chrono.strptime(text) } catch _: ValueError { nil }) and tm.?year != nil {
+        return zoned-of(tm, zone)
+    }
+
+    if text.match?(/^-?\d{9,}$/) {
+        let n    = decimal(text)
+        let unit = (abs(n) >= 100_000_000_000_000_000) ? 1ns
+                 : (abs(n) >= 100_000_000_000_000)     ? 1us
+                 : (abs(n) >= 100_000_000_000)         ? 1ms
+                 :                                       1s
+        return Zoned(EPOCH + n * unit, zone)
+    }
+
+    let scan = Scan(zone)
+    let s    = text.sub(FUZZY-ZONE, scan.named-zone).lower()
+
+    if s.trim() == 'now' {
+        return now(scan.home)
+    }
+
+    let rest = s.sub(/\bnoon\b/, '12:00pm')
+                .sub(/\bmidnight\b/, '0:00')
+                .sub(/(?<![:\d])(\d{1,2})\s*([ap]\.?m\.?)/, |[_, h, ap]| -> "{h}:00{ap}")
+                .sub(FUZZY-TIME, scan.time-of-day, 1)
+                .sub(/\b(today|tomorrow|yesterday)\b/, scan.relative-day)
+                .sub(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?/, ' ')
+                .sub(FUZZY-MONTH, scan.month-name, 1)
+                .sub(/(\d)(st|nd|rd|th)\b/, |[_, n, _]| -> n)
+                .sub(/\b(the|of|at|on)\b|,/, ' ')
+
+    rest.match?(/[a-z]/) ? nil : scan.finish(rest.matches(/\d+/), day-first?)
+}
+
+pub fn parse(text: String, zone: Zone | String = Zone.local, day-first?: Bool = false) -> Zoned {
+    guess(text.trim(), Zone(zone), day-first?) ?? throw ValueError("unable to parse date: '{text}'")
 }

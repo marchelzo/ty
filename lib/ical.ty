@@ -6,7 +6,7 @@
  * module does not know about (notably X- properties).
  */
 
-import date (PlainDate, PlainDateTime, Duration, Instant)
+import date as civil (Date)
 
 pub class ICalError < RuntimeError {
     message: String
@@ -34,12 +34,12 @@ pub class Parameter {
 /* A DATE or DATE-TIME value.  Floating date-times have neither utc? nor tzid;
  * local date-times with a TZID retain the identifier exactly as supplied. */
 pub class DateTime {
-    value: PlainDate | PlainDateTime
+    value: Date | civil.DateTime
     utc?: Bool
     tzid: ?String
 
-    init(value: PlainDate | PlainDateTime, utc: Bool = false, tzid: ?String = nil) {
-        if type(value) == PlainDate && (utc || tzid != nil) {
+    init(value: Date | civil.DateTime, utc: Bool = false, tzid: ?String = nil) {
+        if type(value) == Date && (utc || tzid != nil) {
             throw ValueError('an iCalendar DATE cannot have UTC or TZID semantics')
         }
         if utc && tzid != nil {
@@ -50,31 +50,31 @@ pub class DateTime {
         self.tzid = tzid
     }
 
-    date? -> Bool { type(value) == PlainDate }
-    date-time? -> Bool { type(value) == PlainDateTime }
+    date? -> Bool { type(value) == Date }
+    date-time? -> Bool { type(value) == civil.DateTime }
 
-    date -> PlainDate {
+    date -> Date {
         match value {
-            dt: PlainDateTime => dt.to-plain-date(),
-            d: PlainDate      => d
+            dt: civil.DateTime => dt.date,
+            d: Date      => d
         }
     }
 
-    date-time -> ?PlainDateTime {
+    date-time -> ?civil.DateTime {
         match value {
-            dt: PlainDateTime => dt,
+            dt: civil.DateTime => dt,
             _                 => nil
         }
     }
 
     /* Only UTC values can be unambiguously converted without a timezone
      * database.  TZID and floating values intentionally remain wall time. */
-    instant -> ?Instant {
+    instant -> ?civil.Instant {
         if !utc? {
             return nil
         }
         if let $dt = date-time {
-            return Instant.from("{dt}Z")
+            return dt.zoned(civil.UTC).instant
         }
         nil
     }
@@ -86,22 +86,22 @@ fn parse-int(s: String, context: String = 'integer') -> Int {
     int(s, 10) ?? throw ICalError("invalid {context}: '{s}'")
 }
 
-fn parse-basic-date(s: String) -> PlainDate {
+fn parse-basic-date(s: String) -> Date {
     if #s != 8 {
         throw ICalError("invalid DATE value: '{s}'")
     }
-    PlainDate(
+    Date(
         parse-int(s[;4], 'year'),
         parse-int(s[4;6], 'month'),
         parse-int(s[6;8], 'day')
     )
 }
 
-fn parse-basic-date-time(s: String) -> PlainDateTime {
+fn parse-basic-date-time(s: String) -> civil.DateTime {
     if #s != 15 || s[8] != 'T' {
         throw ICalError("invalid DATE-TIME value: '{s}'")
     }
-    PlainDateTime(
+    civil.DateTime(
         parse-int(s[;4], 'year'),
         parse-int(s[4;6], 'month'),
         parse-int(s[6;8], 'day'),
@@ -130,14 +130,14 @@ pub fn parse-date-time(value: String, tzid: ?String = nil, value-type: ?String =
 
 pub fn format-date-time(value: DateTime) -> String {
     match value.value {
-        dt: PlainDateTime => {
+        dt: civil.DateTime => {
             let out = "{dt.year:04}{dt.month:02}{dt.day:02}T{dt.hour:02}{dt.minute:02}{dt.second:02}"
             if value.utc? {
                 out += 'Z'
             }
             out
         },
-        d: PlainDate => "{d.year:04}{d.month:02}{d.day:02}"
+        d: Date => "{d.year:04}{d.month:02}{d.day:02}"
     }
 }
 
@@ -178,9 +178,9 @@ pub class UTCOffset {
 
 pub class Period {
     start: DateTime
-    end: DateTime | Duration
+    end: DateTime | civil.Period
 
-    init(start: DateTime, end: DateTime | Duration) {
+    init(start: DateTime, end: DateTime | civil.Period) {
         if start.date? { throw ValueError('a PERIOD start must be a DATE-TIME') }
         if type(end) == DateTime && end.date? { throw ValueError('a PERIOD end must be a DATE-TIME') }
         self.start = start
@@ -193,8 +193,8 @@ pub class Period {
             throw ICalError("invalid PERIOD value: '{s}'")
         }
         let start = parse-date-time(parts[0])
-        let end: DateTime | Duration = if parts[1].starts?('P') || parts[1].starts?('-P') {
-            Duration.from(parts[1])
+        let end: DateTime | civil.Period = if parts[1].starts?('P') || parts[1].starts?('-P') {
+            civil.Period.parse(parts[1])
         } else {
             parse-date-time(parts[1])
         }
@@ -315,7 +315,7 @@ pub class Property {
         parse-date-time(value, parameter-value('TZID'), parameter-value('VALUE'))
     }
 
-    duration -> Duration { Duration.from(value) }
+    duration -> civil.Period { civil.Period.parse(value) }
 
     integer -> Int { parse-int(value) }
 
@@ -501,7 +501,7 @@ pub class Component {
             _  => nil
         }
     }
-    duration(name: String) -> ?Duration {
+    duration(name: String) -> ?civil.Period {
         match property(name) {
             $p => p.duration,
             _  => nil
@@ -653,7 +653,7 @@ pub class Calendar < Component {
      * RECURRENCE-ID components replace their generated instance, including
      * cancelled exceptions. Times remain RFC wall times; timezone identifiers
      * are preserved but are not converted. */
-    occurrences(start: PlainDate, end: PlainDate) -> Array[Occurrence] {
+    occurrences(start: Date, end: Date) -> Array[Occurrence] {
         if (method ?? '').upper() == 'CANCEL' {
             return []
         }
@@ -677,13 +677,9 @@ pub class Occurrence {
         self.recurrence-id = recurrence-id
     }
 
-    duration -> ?Duration {
+    duration -> ?civil.Period {
         let $finish = end or return nil
-        match (start.value, finish.value) {
-            (a: PlainDateTime, b: PlainDateTime) => a.until(b),
-            (a: PlainDate, b: PlainDate) => a.until(b),
-            _ => nil
-        }
+        span(start, finish)
     }
 }
 
@@ -702,14 +698,14 @@ fn weekday-number(name: String) -> Int {
     }
 }
 
-fn matches-by-day(day: PlainDate, values: Array[String]) -> Bool {
+fn matches-by-day(day: Date, values: Array[String]) -> Bool {
     if #values == 0 {
         return true
     }
     for value in values {
         continue if #value < 2
         let weekday = weekday-number(value[-2;])
-        continue if weekday == 0 || day.day-of-week != weekday
+        continue if weekday == 0 || day.weekday != weekday
         let ordinal = (#value > 2) ? (int(value[;#value - 2], 10) ?? 0) : 0
         if ordinal == 0 {
             return true
@@ -726,7 +722,7 @@ fn matches-by-day(day: PlainDate, values: Array[String]) -> Bool {
     false
 }
 
-fn matches-month-day(day: PlainDate, values: Array[Int]) -> Bool {
+fn matches-month-day(day: Date, values: Array[Int]) -> Bool {
     if #values == 0 {
         return true
     }
@@ -739,7 +735,7 @@ fn matches-month-day(day: PlainDate, values: Array[Int]) -> Bool {
     false
 }
 
-fn recurrence-date?(day: PlainDate, base: PlainDate, rule: RecurrenceRule) -> Bool {
+fn recurrence-date?(day: Date, base: Date, rule: RecurrenceRule) -> Bool {
     if day < base { return false }
     if #rule.by-month > 0 && day.month not in rule.by-month { return false }
     if !matches-month-day(day, rule.by-month-day) { return false }
@@ -747,16 +743,16 @@ fn recurrence-date?(day: PlainDate, base: PlainDate, rule: RecurrenceRule) -> Bo
 
     let interval = max(rule.interval, 1)
     match rule.freq {
-        'DAILY' => int(base.until(day).total('days')) % interval == 0,
+        'DAILY' => (day.epoch-day - base.epoch-day) % interval == 0,
         'WEEKLY' => {
             let week-start = weekday-number(rule.week-start)
             if week-start == 0 {
                 week-start = 1
             }
-            let base-week = base.subtract(Duration(days=(base.day-of-week - week-start + 7) % 7))
-            let day-week = day.subtract(Duration(days=(day.day-of-week - week-start + 7) % 7))
-            let valid-week = (int(base-week.until(day-week).total('days')) / 7) % interval == 0
-            let valid-day = (#rule.by-day > 0) ? matches-by-day(day, rule.by-day) : day.day-of-week == base.day-of-week
+            let base-week = base - ((base.weekday - week-start + 7) % 7) * 1d
+            let day-week = day - ((day.weekday - week-start + 7) % 7) * 1d
+            let valid-week = ((day-week.epoch-day - base-week.epoch-day) / 7) % interval == 0
+            let valid-day = (#rule.by-day > 0) ? matches-by-day(day, rule.by-day) : day.weekday == base.weekday
             valid-week && valid-day
         },
         'MONTHLY' => {
@@ -773,47 +769,47 @@ fn recurrence-date?(day: PlainDate, base: PlainDate, rule: RecurrenceRule) -> Bo
     }
 }
 
-fn date-time-on(day: PlainDate, base: DateTime) -> DateTime {
+fn date-time-on(day: Date, base: DateTime) -> DateTime {
     match base.value {
-        dt: PlainDateTime => DateTime(
-            PlainDateTime(day.year, day.month, day.day, dt.hour, dt.minute, dt.second,
-                          dt.millisecond, dt.microsecond, dt.nanosecond),
-            utc=base.utc?, tzid=base.tzid
-        ),
-        _: PlainDate => DateTime(day)
+        dt: civil.DateTime => DateTime(day.at(dt.time), utc=base.utc?, tzid=base.tzid),
+        _: Date => DateTime(day)
     }
 }
 
-fn add-date-time(value: DateTime, duration: Duration) -> DateTime {
+fn add-date-time(value: DateTime, duration: civil.Period) -> DateTime {
     match value.value {
-        dt: PlainDateTime => DateTime(dt.add(duration), utc=value.utc?, tzid=value.tzid),
-        d: PlainDate      => DateTime(d.add(duration))
+        dt: civil.DateTime => DateTime(dt + duration, utc=value.utc?, tzid=value.tzid),
+        d: Date            => DateTime(d + duration)
     }
 }
 
-fn event-duration(event: Event) -> ?Duration {
+fn span(start: DateTime, end: DateTime) -> ?civil.Period {
+    match (start.value, end.value) {
+        (a: civil.DateTime, b: civil.DateTime) => a.until(b, largest: civil.DAY),
+        (a: Date, b: Date)                     => a.until(b, largest: civil.DAY),
+        _                                      => nil
+    }
+}
+
+fn event-duration(event: Event) -> ?civil.Period {
     if let $duration = event.duration('DURATION') {
         return duration
     }
     let $start = event.start or return nil
     let $end = event.end or return nil
-    match (start.value, end.value) {
-        (a: PlainDateTime, b: PlainDateTime) => a.until(b),
-        (a: PlainDate, b: PlainDate) => a.until(b),
-        _ => nil
-    }
+    span(start, end)
 }
 
 fn recurrence-key(uid: String, value: DateTime) -> String {
     "{uid}:{format-date-time(value)}"
 }
 
-fn in-date-range(value: DateTime, start: PlainDate, end: PlainDate) -> Bool {
+fn in-date-range(value: DateTime, start: Date, end: Date) -> Bool {
     start <= value.date && value.date <= end
 }
 
-pub fn event-occurrences(events: Array[Event], start: PlainDate,
-                         end: PlainDate) -> Array[Occurrence] {
+pub fn event-occurrences(events: Array[Event], start: Date,
+                         end: Date) -> Array[Occurrence] {
     if end < start {
         throw ValueError('occurrence range end precedes start')
     }
@@ -865,7 +861,7 @@ pub fn event-occurrences(events: Array[Event], start: PlainDate,
                     }
                 }
             }
-            cursor = cursor.tomorrow
+            cursor = cursor + 1d
         }
 
         for master.recurrence-dates {

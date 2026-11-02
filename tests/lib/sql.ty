@@ -16,7 +16,7 @@ import sql (
 )
 import sqlite (SQLite)
 import path (Path)
-import date (PlainDate, PlainDateTime)
+import date (Date, DateTime, TimeOfDay, Zoned, Instant)
 import json
 import io
 import sh (sh)
@@ -74,8 +74,8 @@ class Widget {
 @table
 class Event {
     id:         Int
-    start-date: PlainDate
-    end-date:   PlainDate
+    start-date: Date
+    end-date:   Date
 
     validate() {
         if end-date <= start-date {
@@ -90,8 +90,22 @@ class Event {
 class LogEntry {
     id:         Int
     message:    String
-    created-at: PlainDateTime | nil
-    updated-at: PlainDateTime | nil
+    created-at: DateTime | nil
+    updated-at: DateTime | nil
+}
+
+@table
+class Meeting {
+    id:      Int
+    starts:  Zoned
+    stamped: Instant
+    opens:   TimeOfDay
+}
+
+@table
+class Ticket {
+    id:         Int
+    created-at: Zoned | nil
 }
 
 @table
@@ -957,8 +971,8 @@ pub fn test-valid-insert-succeeds() {
 
 pub fn test-cross-field-validation() {
     let e = Event(
-        start-date=PlainDate(2026, 3, 20),
-        end-date=PlainDate(2026, 3, 19)
+        start-date=Date(2026, 3, 20),
+        end-date=Date(2026, 3, 19)
     )
     assert(!e.valid?())
     assert('end-date' in e.errors)
@@ -966,8 +980,8 @@ pub fn test-cross-field-validation() {
 
 pub fn test-cross-field-valid() {
     let e = Event(
-        start-date=PlainDate(2026, 3, 19),
-        end-date=PlainDate(2026, 3, 20)
+        start-date=Date(2026, 3, 19),
+        end-date=Date(2026, 3, 20)
     )
     assert(e.valid?())
 }
@@ -979,8 +993,8 @@ pub fn test-cross-field-blocks-insert() {
     let threw? = false
     try {
         Event(
-            start-date=PlainDate(2026, 12, 25),
-            end-date=PlainDate(2026, 12, 24)
+            start-date=Date(2026, 12, 25),
+            end-date=Date(2026, 12, 24)
         ).insert()
     } catch e: ValidationError {
         threw? = true
@@ -995,8 +1009,8 @@ pub fn test-cross-field-valid-inserts() {
     Event.create-table()
 
     let e = Event(
-        start-date=PlainDate(2026, 1, 1),
-        end-date=PlainDate(2026, 12, 31)
+        start-date=Date(2026, 1, 1),
+        end-date=Date(2026, 12, 31)
     ).insert()
     assert(e.id == 1)
 }
@@ -1006,12 +1020,12 @@ pub fn test-date-roundtrip() {
     Event.create-table()
 
     let e = Event(
-        start-date=PlainDate(2026, 6, 15),
-        end-date=PlainDate(2026, 6, 20)
+        start-date=Date(2026, 6, 15),
+        end-date=Date(2026, 6, 20)
     ).insert()
 
     let found: _ = Event.get(e.id)
-    assert(found.start-date :: PlainDate)
+    assert(found.start-date :: Date)
     assert(found.start-date.year == 2026)
     assert(found.start-date.month == 6)
     assert(found.start-date.day == 15)
@@ -1023,9 +1037,24 @@ pub fn test-date-auto-timestamps() {
     LogEntry.create-table()
 
     let entry = LogEntry(message='hello').insert()
-    assert(entry.created-at :: PlainDateTime)
-    assert(entry.updated-at :: PlainDateTime)
+    assert(entry.created-at :: DateTime)
+    assert(entry.updated-at :: DateTime)
     assert((entry.created-at)!.year == 2026)
+}
+
+pub fn test-exact-time-roundtrip() {
+    fresh()
+    Meeting.create-table()
+    Ticket.create-table()
+
+    let starts = Zoned.parse('2026-03-08T01:30:00.25-05:00[America/New_York]')
+    let m = Meeting(starts=starts, stamped=starts.instant, opens=TimeOfDay(9, 30)).insert()
+
+    let found: _ = Meeting.get(m.id)
+    assert(found.starts == starts)
+    assert(found.stamped == starts.instant)
+    assert(found.opens == TimeOfDay(9, 30))
+    assert(Ticket().insert().created-at :: Zoned)
 }
 
 pub fn test-date-updated-at-on-save() {
@@ -1037,7 +1066,7 @@ pub fn test-date-updated-at-on-save() {
     entry.save()
 
     let found: _ = LogEntry.get(entry.id)
-    assert(found.updated-at :: PlainDateTime)
+    assert(found.updated-at :: DateTime)
     assert(found.message == 'updated')
 }
 

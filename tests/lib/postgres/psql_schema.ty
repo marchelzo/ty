@@ -1,6 +1,6 @@
 import sql (table, connect, disconnect, transaction, ValidationError)
 import psql (PostgreSQL)
-import date (PlainDate, PlainDateTime)
+import date (Date, DateTime)
 
 let dsn = 'postgresql:///ty_psql_test'
 
@@ -32,9 +32,9 @@ class Article {
     title:      String
     body:       String | nil
     author:     ForeignKey[Person.id]
-    published:  PlainDate | nil
-    created-at: PlainDateTime | nil
-    updated-at: PlainDateTime | nil
+    published:  Date | nil
+    created-at: DateTime | nil
+    updated-at: DateTime | nil
 
     validate {
         #title > 0
@@ -250,11 +250,11 @@ pub fn test-date-roundtrip() {
     let a = Article(
         title='Dated',
         author=Person(name='X').insert().id,
-        published=PlainDate(2026, 6, 15)
+        published=Date(2026, 6, 15)
     ).insert()
 
     let $found = Article.get(a.id)!
-    assert(found.published :: PlainDate)
+    assert(found.published :: Date)
     assert((found.published)!.year == 2026)
     assert((found.published)!.month == 6)
     assert((found.published)!.day == 15)
@@ -266,8 +266,8 @@ pub fn test-auto-timestamps() {
         title='Timestamped',
         author=Person(name='X').insert().id
     ).insert()
-    assert(a.created-at :: PlainDateTime)
-    assert(a.updated-at :: PlainDateTime)
+    assert(a.created-at :: DateTime)
+    assert(a.updated-at :: DateTime)
     assert((a.created-at)!.year == 2026)
 }
 

@@ -1,0 +1,47 @@
+class Meters {
+    n: Int
+
+    init(n: Int) {
+        self.n = n
+    }
+
+    +(other: Meters) -> Meters {
+        Meters(n + other.n)
+    }
+
+    +(s: Seconds) -> Speed {
+        Speed(self, s)
+    }
+
+    -(other: Meters) -> Meters {
+        self + Meters(-other.n)
+    }
+
+    *(k: Int) -> Meters {
+        Meters(n * k)
+    }
+}
+
+class Seconds {
+    n: Int
+
+    init(n: Int) {
+        self.n = n
+    }
+}
+
+class Speed {
+    m: Meters
+    s: Seconds
+
+    init(m: Meters, s: Seconds) {
+        self.m = m
+        self.s = s
+    }
+}
+
+pub fn operators-after-a-forward-referenced-return-type() {
+    assert((Meters(5) - Meters(2)).n == 3)
+    assert((Meters(5) * 2).n == 10)
+    assert((Meters(6) + Seconds(3)).m.n == 6)
+}

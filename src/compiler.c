@@ -13518,6 +13518,14 @@ InjectRedpill(Ty *ty, Stmt *s)
                 InstallMethAliases(ty, class, def);
                 ResolveFieldTypes(ty, def->scope, &def->fields);
                 ResolveFieldTypes(ty, def->s_scope, &def->s_fields);
+                vfor(def->ops, {
+                        WITH_STATE(meth, (*it)->value) {
+                                define_operator(ty, def->scope, *it);
+                        }
+                        if ((*it)->value->fn->body != NULL) {
+                                avP(STATE.class_ops, *it);
+                        }
+                });
                 RedpillMethods(ty, def->scope, &def->methods);
                 RedpillMethods(ty, def->scope, &def->getters);
                 RedpillMethods(ty, def->scope, &def->setters);
@@ -20704,13 +20712,7 @@ define_class(Ty *ty, Stmt *s)
                         def->target->identifier = copy->fn->name;
                         def->value = copy;
 
-                        WITH_STATE(meth, copy) {
-                                define_operator(ty, cd->scope, def);
-                        }
-
-                        if (copy->fn->body != NULL) {
-                                avP(STATE.class_ops, def);
-                        }
+                        avP(cd->ops, def);
 
                         if (HAVE_COMPILER_FLAG(FIDELITY) && STATE.module != NULL) {
                                 avP(

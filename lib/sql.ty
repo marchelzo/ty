@@ -479,9 +479,10 @@ let _known-sql-types = %{
     'String':        'TEXT',
     'Blob':          'BLOB',
     'Bool':          'INTEGER',
-    'PlainDate':     'TEXT',
-    'PlainDateTime': 'TEXT',
-    'PlainTime':     'TEXT',
+    'Date':          'TEXT',
+    'DateTime':      'TEXT',
+    'TimeOfDay':     'TEXT',
+    'Zoned':         'TEXT',
     'Instant':       'TEXT'
 }
 
@@ -903,10 +904,11 @@ fn _add-err(errs: Dict, field: String, msg: String) {
 }
 
 let _date-types = %{
-    'PlainDate':     true,
-    'PlainDateTime': true,
-    'PlainTime':     true,
-    'Instant':       true
+    'Date':      true,
+    'DateTime':  true,
+    'TimeOfDay': true,
+    'Zoned':     true,
+    'Instant':   true
 }
 
 fn _date?(name: String) -> Bool {
@@ -922,8 +924,19 @@ fn _now() -> String {
     time.strftime('%Y-%m-%d %H:%M:%S')
 }
 
-fn _now-dt() {
-    date.now()
+fn _date-text(x: date.Date | date.DateTime | date.TimeOfDay | date.Zoned | date.Instant) -> String {
+    match x {
+        t: Time => time.format(t, '%FT%T%.fZ', 'UTC'),
+        d       => "{d}"
+    }
+}
+
+fn _parse-instant(s: String) -> date.Instant {
+    date.Zoned.parse(s).instant
+}
+
+fn _now-civil() -> date.DateTime {
+    date.now().datetime
 }
 
 pub fn transaction(f, db: SQLite | nil = nil) {
@@ -1225,7 +1238,7 @@ pub macro table(def: _) {
 
     fn fld-expr(c: _) {
         let id = ty.Id(name: c.name)
-        (c.date != nil) ? $$[ ($$id == nil) ? nil : "{$$id}" $$] : id
+        (c.date != nil) ? $$[ ($$id == nil) ? nil : $$::(_date-text)($$id) $$] : id
     }
 
     fn flds(cs: _) { [fld-expr(it) for cs] }
@@ -1249,9 +1262,12 @@ pub macro table(def: _) {
     let has-created-at = ca-col != nil
     let has-updated-at = ua-col != nil
 
-    let ts-fn = (ca-col != nil && ca-col.date == 'PlainDateTime')
-        ? _now-dt
-        : _now
+    let ts-fn = match ca-col.?date {
+        'DateTime' => _now-civil,
+        'Zoned'    => date.now,
+        'Instant'  => time.time,
+        _          => _now
+    }
     let ts-created = $$[ created-at = $$(ty.Value(ts-fn))() $$]
     let ts-updated = $$[ updated-at = $$(ty.Value(ts-fn))() $$]
 
@@ -1518,10 +1534,11 @@ pub macro table(def: _) {
         }
 
         let $parse = match c.date {
-            'PlainDate'     => $$[ $$::(date.PlainDate).from $$],
-            'PlainDateTime' => $$[ $$::(date.PlainDateTime).from $$],
-            'PlainTime'     => $$[ $$::(date.PlainTime).from $$],
-            'Instant'       => $$[ $$::(date.Instant).from $$]
+            'Date'      => $$[ $$::(date.Date).parse $$],
+            'DateTime'  => $$[ $$::(date.DateTime).parse $$],
+            'TimeOfDay' => $$[ $$::(date.TimeOfDay).parse $$],
+            'Zoned'     => $$[ $$::(date.Zoned).parse $$],
+            'Instant'   => $$[ $$::(_parse-instant) $$]
         }
 
         c.nullable

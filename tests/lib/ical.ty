@@ -1,5 +1,5 @@
 import ical (..)
-import date (PlainDate, PlainDateTime, Duration)
+import date as civil (Date)
 
 let example = 'BEGIN:VCALENDAR\r\n' +
     'PRODID:-//Example Corp.//CalDAV Client//EN\r\n' +
@@ -36,7 +36,7 @@ pub fn test-parse-calendar-and-event() {
     assert(event.raw('X-EXAMPLE') == 'preserved')
     let $start = event.start or throw 'missing DTSTART'
     assert(start.tzid == 'America/Halifax')
-    assert(start.date-time == PlainDateTime(2026, 8, 5, 10, 30))
+    assert(start.date-time == civil.DateTime(2026, 8, 5, 10, 30))
     let $stamp = event.stamp or throw 'missing DTSTAMP'
     assert(stamp.utc?)
     assert(stamp.instant != nil)
@@ -59,12 +59,12 @@ pub fn test-folded-lines-and-parameters() {
 pub fn test-date-and-date-time-values() {
     let d = parse-date-time('20260804', value-type='DATE')
     assert(d.date?)
-    assert(d.date == PlainDate(2026, 8, 4))
+    assert(d.date == Date(2026, 8, 4))
     assert(format-date-time(d) == '20260804')
 
     let utc = parse-date-time('20260804T073104Z')
     assert(utc.utc?)
-    assert(utc.date-time == PlainDateTime(2026, 8, 4, 7, 31, 4))
+    assert(utc.date-time == civil.DateTime(2026, 8, 4, 7, 31, 4))
     assert(format-date-time(utc) == '20260804T073104Z')
 }
 
@@ -82,12 +82,12 @@ pub fn test-offset-period-and-value-lists() {
     assert("{UTCOffset.from('+053045')}" == '+053045')
     let period = Period.from('20260804T120000Z/PT1H30M')
     assert(period.start.utc?)
-    assert(period.end :: Duration)
+    assert(period.end == civil.Period(time: 90m))
 
     let event = Event()
     event.add('EXDATE', '20260804T120000Z,20260811T120000Z')
     assert(#event.exception-dates == 2)
-    assert(event.exception-dates[1].date-time == PlainDateTime(2026, 8, 11, 12))
+    assert(event.exception-dates[1].date-time == civil.DateTime(2026, 8, 11, 12))
 }
 
 pub fn test-build-and-round-trip() {
@@ -95,8 +95,8 @@ pub fn test-build-and-round-trip() {
     let event = Event()
     event.uid = 'built@example.test'
     event.summary = 'Planning, review'
-    event.start = DateTime(PlainDateTime(2026, 8, 4, 9), tzid='America/Halifax')
-    event.end = DateTime(PlainDateTime(2026, 8, 4, 10), tzid='America/Halifax')
+    event.start = DateTime(civil.DateTime(2026, 8, 4, 9), tzid='America/Halifax')
+    event.end = DateTime(civil.DateTime(2026, 8, 4, 10), tzid='America/Halifax')
     calendar.add(event)
 
     let encoded = serialize(calendar)
@@ -133,12 +133,12 @@ pub fn test-occurrence-expansion-and-cancelled-override() {
         'DTSTART:20260810T090000\r\nDTEND:20260810T093000\r\n' +
         'SUMMARY:Canceled: Standup\r\nSTATUS:CONFIRMED\r\nEND:VEVENT\r\n' +
         'END:VCALENDAR\r\n'
-    let occurrences = parse(source).occurrences(PlainDate(2026, 8, 1), PlainDate(2026, 8, 31))
+    let occurrences = parse(source).occurrences(Date(2026, 8, 1), Date(2026, 8, 31))
     assert(#occurrences == 2)
-    assert(occurrences[0].start.date == PlainDate(2026, 8, 3))
-    assert(occurrences[1].start.date == PlainDate(2026, 8, 17))
+    assert(occurrences[0].start.date == Date(2026, 8, 3))
+    assert(occurrences[1].start.date == Date(2026, 8, 17))
     let $first-duration = occurrences[0].duration or throw 'missing occurrence duration'
-    assert(first-duration.total('minutes') == 30.0)
+    assert(first-duration == civil.Period(time: 30m))
 }
 
 pub fn test-detached-occurrence-replaces-generated-time() {
@@ -149,11 +149,11 @@ pub fn test-detached-occurrence-replaces-generated-time() {
         'BEGIN:VEVENT\r\nUID:weekly\r\nRECURRENCE-ID:20260810T090000\r\n' +
         'DTSTART:20260811T130000\r\nDTEND:20260811T143000\r\n' +
         'SUMMARY:Planning moved\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
-    let occurrences = parse(source).occurrences(PlainDate(2026, 8, 1), PlainDate(2026, 8, 31))
+    let occurrences = parse(source).occurrences(Date(2026, 8, 1), Date(2026, 8, 31))
     assert(#occurrences == 2)
-    assert(occurrences[1].start.date == PlainDate(2026, 8, 11))
+    assert(occurrences[1].start.date == Date(2026, 8, 11))
     let $moved-duration = occurrences[1].duration or throw 'missing moved duration'
-    assert(moved-duration.total('minutes') == 90.0)
+    assert(moved-duration == civil.Period(time: 90m))
 }
 
 pub fn test-exdate-removes-occurrence() {
@@ -162,8 +162,8 @@ pub fn test-exdate-removes-occurrence() {
         'DTEND:20260803T093000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=3\r\n' +
         'EXDATE:20260810T090000\r\nSUMMARY:Standup\r\nEND:VEVENT\r\n' +
         'END:VCALENDAR\r\n'
-    let occurrences = parse(source).occurrences(PlainDate(2026, 8, 1), PlainDate(2026, 8, 31))
+    let occurrences = parse(source).occurrences(Date(2026, 8, 1), Date(2026, 8, 31))
     assert(#occurrences == 2)
-    assert(occurrences[0].start.date == PlainDate(2026, 8, 3))
-    assert(occurrences[1].start.date == PlainDate(2026, 8, 17))
+    assert(occurrences[0].start.date == Date(2026, 8, 3))
+    assert(occurrences[1].start.date == Date(2026, 8, 17))
 }
