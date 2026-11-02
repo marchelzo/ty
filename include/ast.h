@@ -445,6 +445,7 @@ struct expression {
 
         union {
                 intmax_t integer;
+                i128w ns;
                 bool boolean;
                 Bytes string;
                 char const *message;

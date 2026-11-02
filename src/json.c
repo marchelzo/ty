@@ -11,6 +11,7 @@
 #endif
 
 #include "value.h"
+#include "chrono.h"
 #include "dict.h"
 #include "set.h"
 #include "xd.h"
@@ -74,6 +75,7 @@ encode(Ty *ty, Value const *v, str *out)
         }
 
         bool first = true;
+        char digits[41];
 
         switch (v->type & ~VALUE_TAGGED) {
         case VALUE_NIL:
@@ -137,11 +139,14 @@ encode(Ty *ty, Value const *v, str *out)
                 break;
 
         case VALUE_INTEGER:
+                xvR(*out, out->count + 64);
+                out->count += ty_snprintf(out->items + out->count, 64, "%"PRIiMAX, v->z);
+                break;
+
         case VALUE_TIME:
         case VALUE_DURATION:
         case VALUE_TIMEDELTA:
-                xvR(*out, out->count + 64);
-                out->count += ty_snprintf(out->items + out->count, 64, "%"PRIiMAX, v->z);
+                dump(out, "%s", ChronoDigits(digits, v->ns));
                 break;
 
         case VALUE_REAL:

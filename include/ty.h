@@ -472,8 +472,8 @@ struct value {
                         int nt;
                 };
                 struct {
-                        i64 ns;
-                        i64 clk;
+                        i128w ns;
+                        i64   clk;
                 };
                 struct {
                         i32 count;
@@ -1481,6 +1481,8 @@ _Static_assert(offsetof(Value, extra)  == 24, "Value word 3");
 _Static_assert(offsetof(Value, ids)    == 24, "Value word 3");
 _Static_assert(offsetof(Value, name)   == 24, "Value word 3");
 _Static_assert(offsetof(Value, str0)   == 24, "Value word 3");
+_Static_assert(offsetof(Value, ns)     ==  8, "Value words 1-2");
+_Static_assert(offsetof(Value, clk)    == 24, "Value word 3");
 
 [[gnu::always_inline]]
 inline static u64
@@ -1535,7 +1537,15 @@ MoveValue(Value *dst, Value const *src)
 #endif
 }
 
+[[gnu::always_inline]]
+inline static Value
+PackTime(u8 type, i128 ns, i64 clk)
+{
+        return PackValue(type, (u64)ns, (u64)(ns >> 64), (u64)clk);
+}
+
 #define ValueWords(...) (((Value[]) { PackValue(__VA_ARGS__) })[0])
+#define TimeWords(...)  (((Value[]) { PackTime(__VA_ARGS__)  })[0])
 #define VWP(T, p)       ((u64)(uptr)(1 ? (p) : (T *)0))
 #define VWI(x)          ((u64)(u32)(i32)(x))
 
@@ -1550,9 +1560,9 @@ MoveValue(Value *dst, Value const *src)
 #define DICT(d)                  ValueWords(VALUE_DICT,           VWP(Dict, d),                       0,                     0)
 #define SET(s)                   ValueWords(VALUE_SET,            VWP(Set, s),                        0,                     0)
 #define HEAP(h)                  ValueWords(VALUE_HEAP,           VWP(Heap, h),                       0,                     0)
-#define TIME(n, c)               ValueWords(VALUE_TIME,           (i64)(n),                           (i64)(c),              0)
-#define DURATION(n)              ValueWords(VALUE_DURATION,       (i64)(n),                           0,                     0)
-#define TIMEDELTA(n)             ValueWords(VALUE_TIMEDELTA,      (i64)(n),                           0,                     0)
+#define TIME(n, c)               TimeWords(VALUE_TIME,            (n),                                (c))
+#define DURATION(n)              TimeWords(VALUE_DURATION,        (n),                                0)
+#define TIMEDELTA(n)             TimeWords(VALUE_TIMEDELTA,       (n),                                0)
 #define HEAP_VIEW(h)             ValueWords(VALUE_ARRAY,          VWP(Array, &(h)->xs),               0,                     0)
 #define REGEX(r)                 ValueWords(VALUE_REGEX,          VWP(Regex const, r),                0,                     0)
 #define FUNCTION()               ((Value){ .type = VALUE_FUNCTION,                                                                 .tags = 0 })

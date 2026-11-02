@@ -95,7 +95,7 @@ void
 t2_checker_abort(T2Checker *checker);
 
 T2Type
-t2_opaque_type(Symbol const *symbol, char const *name);
+t2_opaque_type(Symbol const *symbol);
 
 T2Universe *
 t2_global_universe(void);

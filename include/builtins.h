@@ -326,29 +326,7 @@ JIT_BUILTINS(JIT_TABLE)
   { .module = "stdio",      .name = "SEEK_SET",                 .value = INT(SEEK_SET)                            },
   { .module = "stdio",      .name = "SEEK_CUR",                 .value = INT(SEEK_CUR)                            },
   { .module = "stdio",      .name = "SEEK_END",                 .value = INT(SEEK_END)                            },
-  { .module = "time",       .name = "CLOCK_REALTIME",           .value = INT(CLOCK_REALTIME),            .sig = "time::Realtime"        },
-#ifdef CLOCK_REALTIME_COARSE
-  { .module = "time",       .name = "CLOCK_REALTIME_COARSE",    .value = INT(CLOCK_REALTIME_COARSE),     .sig = "time::RealtimeCoarse"  },
-#endif
-  { .module = "time",       .name = "CLOCK_MONOTONIC",          .value = INT(CLOCK_MONOTONIC),           .sig = "time::Monotonic"       },
-#ifdef CLOCK_MONOTONIC_COARSE
-  { .module = "time",       .name = "CLOCK_MONOTONIC_COARSE",   .value = INT(CLOCK_MONOTONIC_COARSE),    .sig = "time::MonotonicCoarse" },
-#endif
-#ifdef CLOCK_PROCESS_CPUTIME_ID
-  { .module = "time",       .name = "CLOCK_PROCESS_CPUTIME_ID", .value = INT(CLOCK_PROCESS_CPUTIME_ID),  .sig = "time::ProcessCputime"  },
-#endif
-#ifdef CLOCK_THREAD_CPUTIME_ID
-  { .module = "time",       .name = "CLOCK_THREAD_CPUTIME_ID",  .value = INT(CLOCK_THREAD_CPUTIME_ID),   .sig = "time::ThreadCputime"   },
-#endif
-#ifdef CLOCK_MONOTONIC_RAW
-  { .module = "time",       .name = "CLOCK_MONOTONIC_RAW",      .value = INT(CLOCK_MONOTONIC_RAW),       .sig = "time::MonotonicRaw"    },
-#endif
-#ifdef CLOCK_BOOTTIME
-  { .module = "time",       .name = "CLOCK_BOOTTIME",           .value = INT(CLOCK_BOOTTIME),            .sig = "time::Boottime"        },
-#endif
-#ifdef CLOCK_TAI
-  { .module = "time",       .name = "CLOCK_TAI",                .value = INT(CLOCK_TAI),                 .sig = "time::Tai"             },
-#endif
+
   { .module = "ptr",        .name = "null",                     .value = POINTER(NULL)                            },
 
 #ifdef SIGHUP

@@ -302,11 +302,11 @@ mkinteger(Ty *ty, intmax_t k)
 }
 
 static Token
-mkduration(Ty *ty, i64 ns)
+mkduration(Ty *ty, i128 ns)
 {
         return (Token) {
                 .type    = TOKEN_DURATION,
-                .integer = ns,
+                .ns      = ns,
                 .start   = Start,
                 .end     = state.loc,
                 .nl      = state.need_nl,

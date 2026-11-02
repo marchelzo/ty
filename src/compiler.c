@@ -351,6 +351,8 @@ Symbol const *QueryResult;
 Expr const *QueryExpr;
 Expr const *QueryCall;
 
+void const *OPAQUE_NOMINAL = &OPAQUE_NOMINAL;
+
 bool ProduceAnnotation = false;
 bool ForgiveDuplicateImports = false;
 usize GlobalCount = 0;
@@ -12145,7 +12147,7 @@ emit_expr(Ty *ty, Expr const *e, bool need_loc)
 
         case EXPRESSION_DURATION:
                 INSN(VALUE);
-                EP((uptr)ChronoConstant(DURATION(e->integer)));
+                EP((uptr)ChronoConstant(DURATION(e->ns)));
                 break;
 
         case EXPRESSION_STRING:
@@ -13629,7 +13631,7 @@ ChronoOperand(Expr const *e, Value *out)
         switch (e->type) {
         case EXPRESSION_INTEGER:  *out = INTEGER(e->integer);  return true;
         case EXPRESSION_REAL:     *out = REAL(e->real);        return true;
-        case EXPRESSION_DURATION: *out = DURATION(e->integer); return true;
+        case EXPRESSION_DURATION: *out = DURATION(e->ns);      return true;
         case EXPRESSION_VALUE:    *out = *e->v;                return IsDelta(*e->v);
         default:                                               return false;
         }
@@ -13639,7 +13641,7 @@ static bool
 ChronoNegate(Expr const *e, Value *out)
 {
         Value a;
-        i64   ns;
+        i128  ns;
 
         if (
                 !ChronoOperand(e->operand, &a)
@@ -13659,7 +13661,7 @@ ChronoArith(Expr const *e, Value *out)
 {
         Value a;
         Value b;
-        i64   ns;
+        i128  ns;
 
         if (
                 !ChronoOperand(e->left, &a)
@@ -13716,7 +13718,7 @@ ChronoArith(Expr const *e, Value *out)
                 if (!both || b.ns == 0) {
                         return false;
                 }
-                *out = dur ? DURATION(a.ns % b.ns) : TIMEDELTA(IntMod(a.ns, b.ns));
+                *out = dur ? DURATION(a.ns % b.ns) : TIMEDELTA(ChronoMod(a.ns, b.ns));
                 return true;
 
         default:
@@ -13729,8 +13731,8 @@ ChronoFolded(Expr *e, Value v)
 {
         switch (v.type) {
         case VALUE_DURATION:
-                e->type    = EXPRESSION_DURATION;
-                e->integer = v.ns;
+                e->type = EXPRESSION_DURATION;
+                e->ns   = v.ns;
                 break;
 
         case VALUE_REAL:
@@ -13859,7 +13861,7 @@ LiteralValue(Ty *ty, Expr const *e, Value *out)
         switch (e->type) {
         case EXPRESSION_INTEGER:  *out = INTEGER(e->integer);                   return true;
         case EXPRESSION_REAL:     *out = REAL(e->real);                         return true;
-        case EXPRESSION_DURATION: *out = DURATION(e->integer);                  return true;
+        case EXPRESSION_DURATION: *out = DURATION(e->ns);                       return true;
         case EXPRESSION_BOOLEAN:  *out = BOOLEAN(e->boolean);                   return true;
         case EXPRESSION_STRING:   *out = vSs(e->string.data, e->string.length); return true;
         case EXPRESSION_VALUE:    *out = *e->v;                                 return IsDelta(*e->v);
@@ -15232,19 +15234,6 @@ import_module(Ty *ty, Stmt const *s)
         RestoreContext(ty, ctx);
 }
 
-static void
-AddClockType(Ty *ty, Module *mod, char const *name)
-{
-        Symbol *sym = scope_add_type_alias(ty, mod->scope, name, NULL);
-        char    qualified[64];
-
-        ty_snprintf(qualified, sizeof qualified, "%s::%s", mod->name, name);
-
-        sym->mod    = mod;
-        sym->flags |= (SYM_PUBLIC | SYM_BUILTIN);
-        sym->type   = t2_opaque_type(sym, qualified);
-}
-
 void
 compiler_init(Ty *ty)
 {
@@ -15284,9 +15273,9 @@ compiler_init(Ty *ty)
         class_set_super(ty, CLASS_CANCELED_ERROR, CLASS_RUNTIME_ERROR);
         class_set_super(ty, CLASS_OS_ERROR,       CLASS_RUNTIME_ERROR);
         class_set_super(ty, CLASS_JSON_ERROR,     CLASS_RUNTIME_ERROR);
+        class_set_super(ty, CLASS_ITER,           CLASS_ITERABLE);
+        class_set_super(ty, CLASS_TAG,            CLASS_FUNCTION);
 
-        class_set_super(ty, CLASS_ITER, CLASS_ITERABLE);
-        class_set_super(ty, CLASS_TAG, CLASS_FUNCTION);
         class_implement_trait(ty, CLASS_ARRAY,        CLASS_ITERABLE);
         class_implement_trait(ty, CLASS_DICT,         CLASS_ITERABLE);
         class_implement_trait(ty, CLASS_SET,          CLASS_ITERABLE);
@@ -15300,41 +15289,8 @@ compiler_init(Ty *ty)
         class_implement_trait(ty, CLASS_BLOB,         CLASS_ITERABLE);
         class_implement_trait(ty, CLASS_BLOB,         CLASS_INTO_PTR);
 
-        AnyTypeSymbol = scope_add_type_var(ty, GlobalScope, "Any", SYM_PUBLIC);
+        AnyTypeSymbol  = scope_add_type_var(ty, GlobalScope, "Any",  SYM_PUBLIC);
         TypeTypeSymbol = scope_add_type_var(ty, GlobalScope, "Type", SYM_PUBLIC);
-
-        Module *time = NewModule(ty, "time", "(built-in)", NULL, NULL);
-        time->scope->flags |= SCOPE_EXTERNAL;
-        builtin_modules += 1;
-/* ========================================================================= */
-#define X(name) AddClockType(ty, time, name)
-/* ------------------------------------------------------------------------- */
-        X("Realtime");
-        X("Monotonic");
-#ifdef CLOCK_REALTIME_COARSE
-        X("RealtimeCoarse");
-#endif
-#ifdef CLOCK_MONOTONIC_COARSE
-        X("MonotonicCoarse");
-#endif
-#ifdef CLOCK_PROCESS_CPUTIME_ID
-        X("ProcessCputime");
-#endif
-#ifdef CLOCK_THREAD_CPUTIME_ID
-        X("ThreadCputime");
-#endif
-#ifdef CLOCK_MONOTONIC_RAW
-        X("MonotonicRaw");
-#endif
-#ifdef CLOCK_BOOTTIME
-        X("Boottime");
-#endif
-#ifdef CLOCK_TAI
-        X("Tai");
-#endif
-/* ------------------------------------------------------------------------- */
-#undef X
-/* ========================================================================= */
 }
 
 void
@@ -15466,6 +15422,27 @@ compiler_lookup(Ty *ty, char const *module, char const *name)
                 return scope_lookup(ty, STATE.global, name);
         } else if (mscope = get_module_scope(module), mscope != NULL) {
                 return scope_lookup(ty, mscope, name);
+        }
+
+        return NULL;
+}
+
+char const *
+compiler_module_home(Module const *mod)
+{
+        return (mod->path == NULL || (mod->flags & MOD_BUILTIN))
+             ? mod->name
+             : mod->path;
+}
+
+Symbol *
+compiler_lookup_home(Ty *ty, char const *home, char const *name)
+{
+        for (int i = 0; i < vN(modules); ++i) {
+                Module const *mod = v__(modules, i);
+                if (s_eq(compiler_module_home(mod), home)) {
+                        return scope_lookup(ty, mod->scope, name);
+                }
         }
 
         return NULL;
@@ -15625,7 +15602,9 @@ compiler_introduce_symbol(
         sym->mod    = mod;
         sym->flags |= (SYM_PUBLIC | SYM_BUILTIN);
 
-        if (type != NULL) {
+        if (type == OPAQUE_NOMINAL) {
+                sym->type = t2_opaque_type(sym);
+        } else if (type != NULL) {
                 xvP(Declarations, ((Declaration) {
                         .sym      = sym,
                         .type     = type,
@@ -15716,7 +15695,7 @@ compiler_symbol_declaration(Ty *ty, Symbol *sym)
         }
 
         if (pending->sym != sym) {
-                return sym->expr = compiler_symbol_declaration(ty, pending->sym);
+                return (sym->expr = compiler_symbol_declaration(ty, pending->sym));
         }
 
         Module *home = DeclarationHome(sym->mod);
@@ -16957,7 +16936,7 @@ tyexpr(Ty *ty, Expr const *e, u32 flags)
                 break;
 
         case EXPRESSION_DURATION:
-                v = TAGGED(TyValue, DURATION(e->integer));
+                v = TAGGED(TyValue, DURATION(e->ns));
                 break;
 
         case EXPRESSION_BOOLEAN:
@@ -18217,8 +18196,8 @@ cexpr(Ty *ty, Value *v)
                 value->src = 0;
 
                 if (value->type == VALUE_DURATION) {
-                        e->type    = EXPRESSION_DURATION;
-                        e->integer = value->ns;
+                        e->type = EXPRESSION_DURATION;
+                        e->ns   = value->ns;
                         break;
                 }
 

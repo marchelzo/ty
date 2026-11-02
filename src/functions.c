@@ -1162,9 +1162,9 @@ TY_BUILTIN_RAW(int)
                 case VALUE_INTEGER:   return x;
                 case VALUE_REAL:      return INTEGER(x.real);
                 case VALUE_BOOLEAN:   return INTEGER(x.boolean);
-                case VALUE_TIME:      return INTEGER(x.ns);
-                case VALUE_DURATION:  return INTEGER(x.ns);
-                case VALUE_TIMEDELTA: return INTEGER(x.ns);
+                case VALUE_TIME:      return INTEGER(ChronoInt(ty, x.ns));
+                case VALUE_DURATION:  return INTEGER(ChronoInt(ty, x.ns));
+                case VALUE_TIMEDELTA: return INTEGER(ChronoInt(ty, x.ns));
                 case VALUE_ARRAY:     return INTEGER(x.array->count);
                 case VALUE_DICT:      return INTEGER(x.dict->count);
                 case VALUE_SET:       return INTEGER(x.set->count);
@@ -6523,8 +6523,8 @@ TY_BUILTIN_RAW(os_timerfd_gettime)
 
         Value result = vT(2);
 
-        result.items[0] = DURATION(TY_S * its.it_value.tv_sec    + its.it_value.tv_nsec);
-        result.items[1] = DURATION(TY_S * its.it_interval.tv_sec + its.it_interval.tv_nsec);
+        result.items[0] = DURATION(ChronoFromTimespec(its.it_value));
+        result.items[1] = DURATION(ChronoFromTimespec(its.it_interval));
 
         return result;
 }
@@ -7685,7 +7685,8 @@ TY_BUILTIN_RAW(os_alarm)
 #if defined(_WIN32)
         bP("not supported on this platform");
 #else
-        i64              us  = (DURATION_NS_ARG(0) + TY_US - 1) / TY_US;
+        i64              ns  = DURATION_NS_ARG(0);
+        i64              us  = (ns / TY_US) + (ns % TY_US != 0);
         struct itimerval new = {0};
         struct itimerval old = {0};
 
@@ -7703,7 +7704,7 @@ TY_BUILTIN_RAW(os_alarm)
 inline static Value
 timespec_time(struct timespec const *ts)
 {
-        return TIME(TY_S * ts->tv_sec + ts->tv_nsec, CLOCK_REALTIME);
+        return TIME(ChronoFromTimespec(*ts), CLOCK_REALTIME);
 }
 
 // os.sleep(t: time::Timeout) -> Duration | nil
@@ -7742,7 +7743,7 @@ TY_BUILTIN_RAW(os_sleep)
 
         switch (ret) {
         case 0:     return NIL;
-        case EINTR: return DURATION(TY_S * rem.tv_sec + rem.tv_nsec);
+        case EINTR: return DURATION(ChronoFromTimespec(rem));
         default:    bP("%s", strerror(ret));
         }
 }
@@ -7915,9 +7916,9 @@ xstatv(Ty *ty, int ret, StatStruct const *st)
         mtime = timespec_time(&st->st_mtimespec);
         ctime = timespec_time(&st->st_ctimespec);
 #elif defined(_WIN32)
-        atime = TIME(TY_S * st->st_atime, CLOCK_REALTIME);
-        mtime = TIME(TY_S * st->st_mtime, CLOCK_REALTIME);
-        ctime = TIME(TY_S * st->st_ctime, CLOCK_REALTIME);
+        atime = TIME(ChronoSeconds(st->st_atime), CLOCK_REALTIME);
+        mtime = TIME(ChronoSeconds(st->st_mtime), CLOCK_REALTIME);
+        ctime = TIME(ChronoSeconds(st->st_ctime), CLOCK_REALTIME);
 #else
         atime = timespec_time(&st->st_atim);
         mtime = timespec_time(&st->st_mtim);
@@ -8533,7 +8534,7 @@ TY_BUILTIN_RAW(time_since)
 
         Value t = ARGx(0, VALUE_TIME);
 
-        return DURATION(max(ChronoSub(ty, ChronoNow(ty, t.clk), t.ns), 0));
+        return DURATION(ChronoNonneg(ChronoSub(ty, ChronoNow(ty, t.clk), t.ns)));
 }
 
 // time.until[C](t: Time[C]) -> Duration
@@ -8543,7 +8544,7 @@ TY_BUILTIN_RAW(time_until)
 
         Value t = ARGx(0, VALUE_TIME);
 
-        return DURATION(max(ChronoSub(ty, t.ns, ChronoNow(ty, t.clk)), 0));
+        return DURATION(ChronoNonneg(ChronoSub(ty, t.ns, ChronoNow(ty, t.clk))));
 }
 
 // time.diff[C](t: Time[C]) -> TimeDelta
@@ -8563,9 +8564,7 @@ EpochSeconds(Ty *ty, char const *_name__, int argc, int i)
                 return time(NULL);
         }
 
-        i64 ns = INSTANT_ARG(i, CLOCK_REALTIME);
-
-        return (time_t)(ns / TY_S - (ns % TY_S < 0));
+        return ChronoTimespec(INSTANT_ARG(i, CLOCK_REALTIME)).tv_sec;
 }
 
 static struct tm
@@ -9176,7 +9175,7 @@ TY_BUILTIN_RAW(time_time)
 
         i64 sec = HAVE_FLAG("utc") ? timegm(&t) : mktime(&t);
 
-        return TIME(ChronoSeconds(ty, sec), CLOCK_REALTIME);
+        return TIME(ChronoSeconds(sec), CLOCK_REALTIME);
 }
 
 // stdio.fileno(fp: ?Ptr[Any]) -> Int
@@ -10888,7 +10887,7 @@ token_record(Ty *ty, Token const *t)
                         "meta",     meta,
                         "start",    start,
                         "end",      end,
-                        "duration", DURATION(t->integer)
+                        "duration", DURATION(t->ns)
                 );
 
         case TOKEN_STRING:

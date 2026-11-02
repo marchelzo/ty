@@ -347,6 +347,12 @@ t2_nominal_declared(T2Universe const *universe, u64 symbol, usize *arity);
 char const *
 t2_nominal_name(T2Universe const *universe, u64 symbol);
 
+char const *
+t2_nominal_home(T2Universe const *universe, u64 symbol);
+
+bool
+t2_nominal_set_home(T2Universe *universe, u64 symbol, char const *home);
+
 bool
 t2_nominal_add_super(
         T2Universe *universe,

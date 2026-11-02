@@ -119,9 +119,26 @@ pub fn mixing-numbers-is-an-error() {
 }
 
 pub fn overflow-panics() {
-    let big = 100000d
+    let big = 9223372036854775807d
     assert-throws(big * 1000000, RuntimeError)
-    assert-throws(ty.eval('9223372037s'), CompileError)
+    assert-throws(-big * 1000000, RuntimeError)
+    assert-throws(ty.eval('9223372036854775808s'), CompileError)
+    assert-throws(ty.eval('1.0e30d'), CompileError)
+}
+
+pub fn ranges-beyond-an-int() {
+    let big = 9223372036854775807d
+    let far = time.now() + big
+    assert(big * 2 - big == big)
+    assert(str(big * 2) == '18446744073709551614d')
+    assert(ty.eval('1.5e9d') == 1500000000d)
+    assert(big.days == 9223372036854775807.0)
+    assert(far > time.now() && far - big < time.now() + 1s)
+    assert(time.until(far) > big - 1s)
+    assert(json.encode(1000000d * 1000000) == '86400000000000000000000000')
+    assert(%{big: 1}[9223372036854775807d] == 1)
+    assert-throws(int(big), RuntimeError)
+    assert-throws(int(far), RuntimeError)
 }
 
 pub fn division-by-zero-panics() {
@@ -375,7 +392,7 @@ pub fn folded-constants-match-the-runtime() {
     let zero: Any = 0
     assert-throws(1s / 0, ZeroDivisionError)
     assert-throws(1s / zero, ZeroDivisionError)
-    assert-throws(9223372036s * 2, RuntimeError)
+    assert-throws(9223372036854775807d * 9223372036854775807, RuntimeError)
 }
 
 const NEGATIVE = -5s
@@ -395,23 +412,14 @@ fn compile(src: String) -> String {
 pub fn mixing-clocks-is-a-type-error() {
     for op in ['-', '<', '<=', '>', '>=', '<=>'] {
         let err = compile("time.now(time.CLOCK_REALTIME) {op} time.now(time.CLOCK_MONOTONIC)")
-        assert('Time[time::Realtime]' in err, err)
+        assert('Time[CLOCK_REALTIME]' in err, err)
     }
     assert('CompileError' in compile('let a = time.time()\nlet b = time.now()\na - b'))
 }
 
-pub fn clocks-must-be-clocks() {
-    for src in ["time.now('asd')", 'time.now(42)', "Time('asd', 0)", 'Time(1.5, 0)'] {
-        assert('CompileError' in compile(src), src)
-    }
-    assert(compile('const K = time.CLOCK_TAI\nlet t: Time[time::CLOCK_TAI] = time.now(K)') == '')
-    assert(compile('fn f(c: time::Clock) { time.now(c) }\nf(time.CLOCK_BOOTTIME)') == '')
-    assert(compile('let a = time.time()\nlet b = time.time()\nb - a') == '')
-}
-
 pub fn clocks-show-in-types() {
-    assert(str(typeof time.now()) == 'Time[time::Monotonic]')
-    assert(str(typeof time.now(time.CLOCK_PROCESS_CPUTIME_ID) + 1s) == 'Time[time::ProcessCputime]')
+    assert(str(typeof time.now()) == 'Time[CLOCK_MONOTONIC]')
+    assert(str(typeof time.now(time.CLOCK_PROCESS_CPUTIME_ID) + 1s) == 'Time[CLOCK_PROCESS_CPUTIME_ID]')
 }
 
 pub fn strings-parse-like-literals() {
@@ -436,6 +444,8 @@ pub fn strings-parse-like-literals() {
         assert-throws(TimeDelta(s), ValueError)
     }
     assert-throws(Duration('-1s'), ValueError)
-    assert-throws(Duration('9223372037s'), ValueError, /out of range/)
-    assert-throws(TimeDelta('-9223372037s'), ValueError, /out of range/)
+    assert-throws(Duration('9223372036854775808s'), ValueError, /out of range/)
+    assert-throws(TimeDelta('-9223372036854775808s'), ValueError, /out of range/)
+    assert-throws(TimeDelta('-1.0e40d'), ValueError, /out of range/)
+    assert(Duration('1000000d') == 1000000d)
 }

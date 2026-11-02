@@ -25,6 +25,13 @@ typedef int64_t  isize;
 typedef intmax_t imax;
 typedef intptr_t iptr;
 
+typedef __int128          i128;
+typedef unsigned __int128 u128;
+typedef __int128          i128w __attribute__((aligned(8)));
+
+#define I128_MAX ((i128)(~(u128)0 >> 1))
+#define I128_MIN (-I128_MAX - 1)
+
 #ifdef _WIN32
 #  define UNLIKELY(x)  (x)
 #  define LIKELY(x)    (x)

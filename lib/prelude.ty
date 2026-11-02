@@ -316,7 +316,8 @@ pub use time::SleepableTime =
 
 pub use time::Timeout = Duration | time::SleepableTime
 
-pub const time::UNIX_EPOCH = time::time({year: 70, mon: 0, mday: 1}, utc=true)
+pub const time::UNIX_EPOCH = time::time({year:   70, mon: 0, mday: 1}, utc=true)
+pub const time::NTFS_EPOCH = time::time({year: -299, mon: 0, mday: 1}, utc=true)
 
 fn -(a: TimeDelta) -> TimeDelta;
 fn +(a: Duration, b: Duration) -> Duration;
@@ -2114,13 +2115,13 @@ class TimeDelta {
     init(seconds: Float);
     init(duration: String);
 
-    nanoseconds  -> Int   { int(self)                        }
-    microseconds -> Float { int(self) / 1.0e3                }
-    milliseconds -> Float { int(self) / 1.0e6                }
-    seconds      -> Float { int(self) / 1.0e9                }
-    minutes      -> Float { int(self) / 1.0e9 / 60           }
-    hours        -> Float { int(self) / 1.0e9 / 60 / 60      }
-    days         -> Float { int(self) / 1.0e9 / 60 / 60 / 24 }
+    nanoseconds  -> Int   { int(self)   }
+    microseconds -> Float { self / 1us  }
+    milliseconds -> Float { self / 1ms  }
+    seconds      -> Float { self / 1s   }
+    minutes      -> Float { self / 1m   }
+    hours        -> Float { self / 1h   }
+    days         -> Float { self / 1d   }
 
     __fmt__(spec: String, w: Int) -> String {
         time-fmt(self, spec, w, /^(.*?)((?:\.\d+)?(?:ns|us|ms|s|m|h|d)?)$/)

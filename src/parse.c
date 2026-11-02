@@ -1942,7 +1942,7 @@ prefix_duration(Ty *ty)
         expect(TOKEN_DURATION);
 
         Expr *e = mkxpr(DURATION);
-        e->integer = tok()->integer;
+        e->ns = tok()->ns;
 
         consume(TOKEN_DURATION);
 

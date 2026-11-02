@@ -10,7 +10,7 @@ import path (Path)
 import dirs
 import sh
 import sqlite (SQLite)
-import time (UNIX_EPOCH)
+import time (UNIX_EPOCH, NTFS_EPOCH)
 #|if __apple__
 import apple
 #|]
@@ -19,9 +19,6 @@ pub const SUPPORTED_BROWSERS = %['chrome']
 pub const CHROMIUM_BASED_BROWSERS = SUPPORTED_BROWSERS
 
 use Wall = Time[time::CLOCK_REALTIME]
-
-/* Chrome timestamps count microseconds from the Windows epoch. */
-const CHROME_EPOCH_US = 11644473600000000
 
 fn unix-time(secs: ?Float) -> ?Wall {
     match secs {
@@ -630,7 +627,7 @@ fn process-chrome-cookie(
 pub fn chrome-expiry(value: Int | Float | nil) -> ?Wall {
     match value {
         nil, 0, 0.0 => nil,
-        us          => UNIX_EPOCH + (int(us) - CHROME_EPOCH_US) * 1us
+        us          => NTFS_EPOCH + int(us) * 1us
     }
 }
 

@@ -1359,9 +1359,21 @@ add_builtins(Ty *ty, int ac, char **av)
 //===========================================================================
 
 
+
 //===========================================================================
-// Add default module directories to the module search path
+#define X(c, _) do {                                                                    \
+        Symbol *sym = compiler_introduce_symbol(ty, "time", #c, OPAQUE_NOMINAL, false); \
+        sym->flags |= SYM_CONST;                                                        \
+        xvP(Globals, INTEGER(c));                                                       \
+} while (0);
 //---------------------------------------------------------------------------
+        TY_CHRONO_CLOCKS
+//---------------------------------------------------------------------------
+#undef X
+//===========================================================================
+
+
+//===========================================================================
 #define add(dir) do {                                             \
         if (realpath(dir, real) != NULL) {                        \
                 AddSearchDir(ty, real);                           \

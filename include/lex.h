@@ -23,7 +23,7 @@ typedef struct {
         bool     duration;
         intmax_t k;
         double   x;
-        i64      ns;
+        i128w    ns;
         isize    n;
 } NumLit;
 

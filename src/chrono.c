@@ -28,10 +28,10 @@ static struct {
 noreturn void
 ChronoOverflow(Ty *ty)
 {
-        zP("time arithmetic overflowed the 64-bit nanosecond range");
+        zP("time arithmetic overflowed the 128-bit nanosecond range");
 }
 
-i64
+i128
 ChronoNow(Ty *ty, i64 clk)
 {
         struct timespec t;
@@ -40,47 +40,49 @@ ChronoNow(Ty *ty, i64 clk)
                 zP("clock_gettime(%s): %s", ChronoClockName(clk), strerror(errno));
         }
 
-        return TY_S * t.tv_sec + t.tv_nsec;
+        return ChronoFromTimespec(t);
 }
-
-#if defined(__linux__)
- #define CHRONO_CLOCKS               \
-         X(CLOCK_REALTIME)           \
-         X(CLOCK_REALTIME_COARSE)    \
-         X(CLOCK_MONOTONIC)          \
-         X(CLOCK_MONOTONIC_COARSE)   \
-         X(CLOCK_MONOTONIC_RAW)      \
-         X(CLOCK_BOOTTIME)           \
-         X(CLOCK_TAI)                \
-         X(CLOCK_THREAD_CPUTIME_ID)  \
-         X(CLOCK_PROCESS_CPUTIME_ID)
-#elif defined(__APPLE__)
- #define CHRONO_CLOCKS                    \
-         X(CLOCK_REALTIME)                \
-         X(CLOCK_MONOTONIC)               \
-         X(CLOCK_MONOTONIC_RAW)           \
-         X(CLOCK_MONOTONIC_RAW_APPROX)    \
-         X(CLOCK_UPTIME_RAW)              \
-         X(CLOCK_UPTIME_RAW_APPROX)       \
-         X(CLOCK_THREAD_CPUTIME_ID)       \
-         X(CLOCK_PROCESS_CPUTIME_ID)
-#else
- #define CHRONO_CLOCKS                    \
-         X(CLOCK_REALTIME)                \
-         X(CLOCK_MONOTONIC)               \
-         X(CLOCK_THREAD_CPUTIME_ID)       \
-         X(CLOCK_PROCESS_CPUTIME_ID)
-#endif
 
 char const *
 ChronoClockName(i64 clk)
 {
         switch (clk) {
-#define X(c) case c: return #c;
-        CHRONO_CLOCKS
+#define X(c, w) case c: return #c;
+        TY_CHRONO_CLOCKS
         }
 #undef X
         return NULL;
+}
+
+static char *
+Digits(char *end, u128 n)
+{
+        *end = '\0';
+
+        do {
+                *--end = '0' + (n % 10);
+                n     /= 10;
+        } while (n != 0);
+
+        return end;
+}
+
+static u128
+Magnitude(i128 ns)
+{
+        return (ns < 0) ? -(u128)ns : (u128)ns;
+}
+
+char const *
+ChronoDigits(char out[static 41], i128 n)
+{
+        char *s = Digits(out + 40, Magnitude(n));
+
+        if (n < 0) {
+                *--s = '-';
+        }
+
+        return s;
 }
 
 isize
@@ -128,10 +130,10 @@ ShowFraction(Ty *ty, byte_vector *buf, u64 frac, u64 u, int digits)
 }
 
 char const *
-ChronoShowDuration(Ty *ty, i64 ns)
+ChronoShowDuration(Ty *ty, i128 ns)
 {
-        char out[32];
-        u64 n = (ns < 0) ? -(u64)ns : (u64)ns;
+        char out[41];
+        u128 n = Magnitude(ns);
 
         if (n == 0) {
                 return "0s";
@@ -149,9 +151,9 @@ ChronoShowDuration(Ty *ty, i64 ns)
                         (n >= u)
                      && (u < TY_M || n % (u / 1000) == 0)
                 ) {
-                        ty_snprintf(out, sizeof out, "%"PRIu64, n / u);
-                        svPn(buf, out, strlen(out));
-                        ShowFraction(ty, &buf, n % u, u, Units[i].digits);
+                        char const *whole = Digits(out + 40, n / u);
+                        svPn(buf, whole, strlen(whole));
+                        ShowFraction(ty, &buf, (u64)(n % u), u, Units[i].digits);
                         svPn(buf, Units[i].s, strlen(Units[i].s));
                         svP(buf, '\0');
                         return vv(buf);
@@ -174,10 +176,10 @@ UnitName(i64 u)
 }
 
 static i64
-UnitFor(u64 n)
+UnitFor(u128 n)
 {
         for (int i = 0; i < countof(Units); ++i) {
-                if (n >= (u64)Units[i].u) {
+                if (n >= (u128)Units[i].u) {
                         return Units[i].u;
                 }
         }
@@ -186,36 +188,38 @@ UnitFor(u64 n)
 }
 
 static void
-ShowScaled(Ty *ty, byte_vector *buf, i64 ns, i64 u, int prec, bool point)
+ShowScaled(Ty *ty, byte_vector *buf, i128 ns, i64 u, int prec, bool point)
 {
-        typedef unsigned __int128 u128;
-        char out[48];
-        u64  n = (ns < 0) ? -(u64)ns : (u64)ns;
-        int  p = (prec < 0) ? 9 : min(prec, 18);
-        u64  k = 1;
-        u128 q;
-        u64  whole;
-        u64  frac;
+        char        out[41];
+        u128        n     = Magnitude(ns);
+        int         p     = (prec < 0) ? 9 : min(prec, 18);
+        u64         k     = 1;
+        u128        whole = n / (u64)u;
+        u64         frac;
+        char const *digits;
 
         for (int i = 0; i < p; ++i) {
                 k *= 10;
         }
 
-        q     = ((u128)n * k * 2 + (u64)u) / ((u128)u * 2);
-        whole = (u64)(q / k);
-        frac  = (u64)(q % k);
+        frac = (u64)(((n % (u64)u) * k * 2 + (u64)u) / ((u128)u * 2));
+
+        if (frac == k) {
+                whole += 1;
+                frac   = 0;
+        }
 
         while (prec < 0 && p > 0 && frac % 10 == 0) {
                 frac /= 10;
                 p    -= 1;
         }
 
-        if (ns < 0 && q != 0) {
+        if (ns < 0 && (whole != 0 || frac != 0)) {
                 svP(*buf, '-');
         }
 
-        ty_snprintf(out, sizeof out, "%"PRIu64, whole);
-        svPn(*buf, out, strlen(out));
+        digits = Digits(out + 40, whole);
+        svPn(*buf, digits, strlen(digits));
 
         if (p > 0) {
                 ty_snprintf(out, sizeof out, ".%0*"PRIu64, p, frac);
@@ -230,23 +234,22 @@ ShowScaled(Ty *ty, byte_vector *buf, i64 ns, i64 u, int prec, bool point)
 }
 
 void
-ChronoStrftime(Ty *ty, byte_vector *buf, char const *s, usize n, i64 ns, i64 clk)
+ChronoStrftime(Ty *ty, byte_vector *buf, char const *s, usize n, i128 ns, i64 clk)
 {
-        byte_vector f   = {0};
-        struct tm   tm  = {0};
-        time_t      sec = (time_t)(ns / TY_S) - (ns % TY_S < 0);
-        i64         sub = ns - (i64)sec * TY_S;
-        char        digits[16];
-        char       *out = TY_TMP();
-        usize       r;
+        byte_vector     f   = {0};
+        struct tm       tm  = {0};
+        struct timespec ts  = ChronoTimespec(ns);
+        struct tm      *ok  = IsWallClock(clk) ? localtime_r(&ts.tv_sec, &tm)
+                                               : gmtime_r(&ts.tv_sec, &tm);
+        char            digits[41];
+        char           *out = TY_TMP();
+        usize           r;
 
-        if (IsWallClock(clk)) {
-                localtime_r(&sec, &tm);
-        } else {
-                gmtime_r(&sec, &tm);
+        if (ok == NULL) {
+                zP("strftime(): %ss is out of range", ChronoDigits(digits, ns / TY_S));
         }
 
-        ty_snprintf(digits, sizeof digits, "%09"PRIi64, sub);
+        ty_snprintf(digits, sizeof digits, "%09ld", (long)ts.tv_nsec);
 
         for (usize i = 0; i < n; ++i) {
                 usize j = i + 1;
@@ -282,7 +285,7 @@ ChronoStrftime(Ty *ty, byte_vector *buf, char const *s, usize n, i64 ns, i64 clk
 }
 
 void
-ChronoShowText(Ty *ty, byte_vector *buf, i64 ns, i64 clk)
+ChronoShowText(Ty *ty, byte_vector *buf, i128 ns, i64 clk)
 {
         static char const DateFormat[] = "%a %b %e %I:%M:%S %p %Z %Y";
 
@@ -320,7 +323,7 @@ bool
 ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n)
 {
         char const *end  = s + n;
-        u64         abs  = (v->ns < 0) ? -(u64)v->ns : (u64)v->ns;
+        u128        abs  = Magnitude(v->ns);
         i64         unit = 0;
         int         prec;
 
@@ -366,29 +369,35 @@ ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n)
 }
 
 static ChronoStatus
-Fits(double x, i64 *out)
+Fits(double x, i128 *out)
 {
-        if (!(x >= -0x1p63 && x < 0x1p63)) {
+        if (!(x >= -0x1p127 && x < 0x1p127)) {
                 return CHRONO_OVERFLOW;
         }
 
-        *out = (i64)x;
+        *out = (i128)x;
 
         return CHRONO_OK;
 }
 
 ChronoStatus
-ChronoLiteral(bool real, double x, i64 k, i64 unit, i64 *ns)
+ChronoLiteral(bool real, double x, i64 k, i64 unit, i128 *ns)
 {
         if (real) {
                 return (x >= 0.0) ? Fits(round(x * (double)unit), ns) : CHRONO_OVERFLOW;
         }
 
-        return (k < 0 || __builtin_mul_overflow(k, unit, ns)) ? CHRONO_OVERFLOW : CHRONO_OK;
+        if (k < 0) {
+                return CHRONO_OVERFLOW;
+        }
+
+        *ns = (i128)k * unit;
+
+        return CHRONO_OK;
 }
 
 ChronoStatus
-ChronoParse(char const *s, usize n, bool sign, i64 *ns)
+ChronoParse(char const *s, usize n, bool sign, i128 *ns)
 {
         NumLit      lit;
         bool        neg = sign && (n > 0) && (s[0] == '-');
@@ -418,7 +427,7 @@ ChronoParse(char const *s, usize n, bool sign, i64 *ns)
 }
 
 ChronoStatus
-ChronoTryScale(i64 ns, Value const *k, i64 *out)
+ChronoTryScale(i128 ns, Value const *k, i128 *out)
 {
         switch (k->type) {
         case VALUE_INTEGER:
@@ -433,14 +442,14 @@ ChronoTryScale(i64 ns, Value const *k, i64 *out)
 }
 
 ChronoStatus
-ChronoTryDivide(i64 ns, Value const *k, i64 *out)
+ChronoTryDivide(i128 ns, Value const *k, i128 *out)
 {
         switch (k->type) {
         case VALUE_INTEGER:
                 if (k->z == 0) {
                         return CHRONO_ZERO;
                 }
-                if (k->z == -1 && ns == INT64_MIN) {
+                if (k->z == -1 && ns == I128_MIN) {
                         return CHRONO_OVERFLOW;
                 }
                 *out = ns / k->z;
@@ -454,8 +463,8 @@ ChronoTryDivide(i64 ns, Value const *k, i64 *out)
         }
 }
 
-static i64
-Settle(Ty *ty, ChronoStatus st, i64 ns, char const *verb, Value const *k)
+static i128
+Settle(Ty *ty, ChronoStatus st, i128 ns, char const *verb, Value const *k)
 {
         switch (st) {
         case CHRONO_OK:       return ns;
@@ -465,25 +474,25 @@ Settle(Ty *ty, ChronoStatus st, i64 ns, char const *verb, Value const *k)
         }
 }
 
-i64
-ChronoScale(Ty *ty, i64 ns, Value const *k)
+i128
+ChronoScale(Ty *ty, i128 ns, Value const *k)
 {
-        i64          r  = 0;
+        i128         r  = 0;
         ChronoStatus st = ChronoTryScale(ns, k, &r);
 
         return Settle(ty, st, r, "scale", k);
 }
 
-i64
-ChronoDivide(Ty *ty, i64 ns, Value const *k)
+i128
+ChronoDivide(Ty *ty, i128 ns, Value const *k)
 {
-        i64          r  = 0;
+        i128         r  = 0;
         ChronoStatus st = ChronoTryDivide(ns, k, &r);
 
         return Settle(ty, st, r, "divide", k);
 }
 
-i64
+i128
 ChronoSpan(Ty *ty, Value const *a, Value const *b)
 {
         if (a->clk != b->clk) {
@@ -500,19 +509,16 @@ ChronoSpan(Ty *ty, Value const *a, Value const *b)
 i64
 ChronoTimeout(Ty *ty, char const *ctx, Value const *v)
 {
-        i64 left;
-
         switch (v->type) {
         case VALUE_NONE:
         case VALUE_NIL:
                 return -1;
 
         case VALUE_DURATION:
-                return v->ns;
+                return ChronoClamp(v->ns);
 
         case VALUE_TIME:
-                left = ChronoSub(ty, v->ns, ChronoNow(ty, v->clk));
-                return max(left, 0);
+                return ChronoClamp(ChronoNonneg(ChronoSub(ty, v->ns, ChronoNow(ty, v->clk))));
 
         default:
                 zP("%s: expected a Duration or a Time but got %s", ctx, VSC(v));
@@ -529,40 +535,43 @@ ChronoDeadline(Ty *ty, char const *ctx, Value const *v, i64 clk)
 
         case VALUE_TIME:
                 if (v->clk == clk) {
-                        return v->ns;
+                        return ChronoClamp(v->ns);
                 }
         case VALUE_DURATION:
-                return ChronoAdd(ty, ChronoNow(ty, clk), ChronoTimeout(ty, ctx, v));
+                return ChronoClamp(ChronoNow(ty, clk) + ChronoTimeout(ty, ctx, v));
 
         default:
                 zP("%s: expected a Duration or a Time but got %s", ctx, VSC(v));
         }
 }
 
+static TyDeadline
+WaitUntil(i64 clk, i128 at)
+{
+        return (at > INT64_MAX) ? TY_FOREVER
+             :                    (TyDeadline) { clk, TyInstantFromNs(ChronoClamp(at)) };
+}
+
 TyDeadline
 ChronoWait(Ty *ty, char const *ctx, Value const *v)
 {
-        i64 ns;
-
         switch (v->type) {
         case VALUE_NONE:
         case VALUE_NIL:
                 return TY_FOREVER;
 
         case VALUE_TIME:
-                return (TyDeadline) { v->clk, TyInstantFromNs(v->ns) };
+                return WaitUntil(v->clk, v->ns);
 
         case VALUE_DURATION:
-                return __builtin_add_overflow(ChronoNow(ty, TY_WAIT_CLOCK), v->ns, &ns)
-                     ? TY_FOREVER
-                     : (TyDeadline) { TY_WAIT_CLOCK, TyInstantFromNs(ns) };
+                return WaitUntil(TY_WAIT_CLOCK, ChronoNow(ty, TY_WAIT_CLOCK) + v->ns);
 
         default:
                 zP("%s: expected a Duration or a Time but got %s", ctx, VSC(v));
         }
 }
 
-i64
+i128
 ChronoInstant(Ty *ty, char const *ctx, Value const *v, i64 clk)
 {
         if (v->type != VALUE_TIME) {
@@ -588,7 +597,19 @@ ChronoDuration(Ty *ty, char const *ctx, Value const *v)
                 zP("%s: expected a Duration but got %s", ctx, VSC(v));
         }
 
-        return v->ns;
+        return ChronoClamp(v->ns);
+}
+
+i64
+ChronoInt(Ty *ty, i128 ns)
+{
+        char digits[41];
+
+        if (ns != ChronoClamp(ns)) {
+                zP("%sns does not fit in an Int", ChronoDigits(digits, ns));
+        }
+
+        return (i64)ns;
 }
 
 static noreturn void
@@ -603,10 +624,10 @@ BadText(Ty *ty, char const *ctx, char const *why, Value const *s)
         vmE(&exc);
 }
 
-static i64
+static i128
 ParseText(Ty *ty, char const *ctx, Value const *s, bool sign)
 {
-        i64 ns;
+        i128 ns;
 
         switch (ChronoParse(TY_TMP_C_STR(*s), sN(*s), sign, &ns)) {
         case CHRONO_OK:       return ns;
@@ -615,17 +636,29 @@ ParseText(Ty *ty, char const *ctx, Value const *s, bool sign)
         }
 }
 
+static i128
+FromSeconds(Ty *ty, double secs)
+{
+        i128 ns;
+
+        if (Fits(secs * TY_S, &ns) != CHRONO_OK) {
+                ChronoOverflow(ty);
+        }
+
+        return ns;
+}
+
 Value
 ChronoNewDuration(Ty *ty, int argc)
 {
         ASSERT_ARGC("Duration()", 1);
 
         Value x = ARGx(0, VALUE_REAL, VALUE_INTEGER, VALUE_STRING);
-        i64 ns;
+        i128 ns;
 
         switch (x.type) {
-        case VALUE_REAL:    ns = (i64)(x.real * TY_S);              break;
-        case VALUE_INTEGER: ns = (i64)x.z;                          break;
+        case VALUE_REAL:    ns = FromSeconds(ty, x.real);           break;
+        case VALUE_INTEGER: ns = x.z;                               break;
         case VALUE_STRING:  ns = ParseText(ty, _name__, &x, false); break;
         default: UNREACHABLE();
         }
@@ -643,12 +676,13 @@ ChronoNewTimeDelta(Ty *ty, int argc)
         ASSERT_ARGC("TimeDelta()", 1);
 
         Value x = ARGx(0, VALUE_REAL, VALUE_INTEGER, VALUE_STRING);
-        i64 ns;
+        i128 ns;
 
         switch (x.type) {
-        case VALUE_REAL:    ns = (i64)(x.real * TY_S);             break;
-        case VALUE_INTEGER: ns = (i64)x.z;                         break;
+        case VALUE_REAL:    ns = FromSeconds(ty, x.real);          break;
+        case VALUE_INTEGER: ns = x.z;                              break;
         case VALUE_STRING:  ns = ParseText(ty, _name__, &x, true); break;
+        default: UNREACHABLE();
         }
 
         return TIMEDELTA(ns);
@@ -662,21 +696,23 @@ ChronoNewTime(Ty *ty, int argc)
         i64 clk = INT_ARG(0);
         Value t = ARGx(1, VALUE_INTEGER, VALUE_REAL);
 
-        i64 ns = (t.type == VALUE_INTEGER) ? t.z : (i64)(t.real * TY_S);
+        i128 ns = (t.type == VALUE_INTEGER) ? t.z : FromSeconds(ty, t.real);
 
         return TIME(ns, clk);
 }
 
 struct timespec
-ChronoTimespec(i64 ns)
+ChronoTimespec(i128 ns)
 {
-        i64 sec  = ns / TY_S;
-        i64 nsec = ns % TY_S;
+        i128 sec  = ns / TY_S;
+        i64  nsec = ns % TY_S;
 
         if (nsec < 0) {
                 sec  -= 1;
                 nsec += TY_S;
         }
 
-        return (struct timespec) { .tv_sec = sec, .tv_nsec = nsec };
+        return (sec > INT64_MAX) ? (struct timespec) { .tv_sec = INT64_MAX,   .tv_nsec = TY_S - 1 }
+             : (sec < INT64_MIN) ? (struct timespec) { .tv_sec = INT64_MIN,   .tv_nsec = 0        }
+             :                     (struct timespec) { .tv_sec = (time_t)sec, .tv_nsec = nsec     };
 }

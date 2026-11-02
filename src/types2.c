@@ -30932,11 +30932,11 @@ module_source_key(Module const *module)
 static u64
 configuration_key(Ty *ty)
 {
-        u64 key = (u64)!NoJIT
-                | (u64)RunningTests << 1
-                | (u64)ColorMode << 2
-                | (u64)TyCompilerState(ty)->flags << 8;
-        return key;
+        return (u64)!NoJIT
+             | (u64)(RunningTests << 1)
+             | (u64)(ColorMode << 2)
+             | (u64)(TyCompilerState(ty)->flags << 8)
+             ;
 }
 
 static u64
@@ -31267,23 +31267,28 @@ cache_symbol_out(void *context, u64 symbol)
 {
         T2Checker *checker = context;
         T2Cache *cache     = checker->cache;
+
         u32 index;
         if (t2_index_find(&cache->symbol_index, symbol, &index)) {
                 return index;
         }
 
-        T2CacheSymbol entry = { .symbol = symbol };
         usize arity = 0;
         (void)t2_nominal_declared(checker->universe, symbol, &arity);
-        entry.arity = (u32)arity;
-        int class_id = t2_symbol_class(symbol);
-        int tag_id   = t2_symbol_tag(symbol);
-        char const *qualified = t2_nominal_name(checker->universe, symbol);
-        char const *sep       = (qualified == NULL) ? NULL : strstr(qualified, "::");
-        if (t2_symbol_opaque(symbol) >= 0 && sep != NULL) {
+
+        T2CacheSymbol entry = {
+                .symbol = symbol,
+                .arity  = (u32)arity
+        };
+
+        int         class_id = t2_symbol_class(symbol);
+        int         tag_id   = t2_symbol_tag(symbol);
+        char const *home     = t2_nominal_home(checker->universe, symbol);
+
+        if (t2_symbol_opaque(symbol) >= 0 && home != NULL) {
                 entry.kind   = T2_CACHE_OPAQUE;
-                entry.module = S2n(qualified, sep - qualified);
-                entry.name   = S2(sep + 2);
+                entry.module = S2(home);
+                entry.name   = S2(t2_nominal_name(checker->universe, symbol));
         } else if (
                 (class_id >= 0)
              && (class_id < class_count(checker->ty))
@@ -31375,8 +31380,15 @@ resolve_tag_symbol(Ty *ty, T2CacheSymbol const *entry)
 static u64
 resolve_opaque_symbol(Ty *ty, T2CacheSymbol const *entry)
 {
-        Symbol const *sym = compiler_lookup(ty, entry->module, entry->name);
-        return (sym == NULL || !SymbolIsTypeAlias(sym)) ? 0 : t2_opaque_symbol(sym->symbol);
+        Symbol const *sym = compiler_lookup_home(ty, entry->module, entry->name);
+
+        if (sym == NULL) {
+                return 0;
+        }
+
+        u64 opaque = t2_opaque_symbol(sym->symbol);
+
+        return t2_nominal_declared(t2_global_universe(), opaque, NULL) ? opaque : 0;
 }
 
 static u64
@@ -34165,14 +34177,20 @@ t2_class_instance(Ty *ty, int class_id, T2Type const *arguments, usize count)
 }
 
 T2Type
-t2_opaque_type(Symbol const *symbol, char const *name)
+t2_opaque_type(Symbol const *symbol)
 {
         T2Universe *universe = t2_global_universe();
         u64         opaque   = t2_opaque_symbol(symbol->symbol);
+        char const *home     = compiler_module_home(symbol->mod);
 
-        return t2_declare_nominal(universe, opaque, name, 0, NULL)
-             ? t2_nominal(universe, opaque, NULL, 0)
-             : T2_TYPE_INVALID;
+        if (
+                !t2_declare_nominal(universe, opaque, symbol->identifier, 0, NULL)
+             || !t2_nominal_set_home(universe, opaque, home)
+        ) {
+                return T2_TYPE_INVALID;
+        }
+
+        return t2_nominal(universe, opaque, NULL, 0);
 }
 
 T2Type
@@ -34547,11 +34565,13 @@ typedef vec(T2CachedDeclaration) T2CachedDeclarations;
 static u64
 declarations_key(Ty *ty)
 {
-        u64 key = HashCombine(build_identity(), T2_CACHE_VERSION);
+        u64 key = build_identity();
+        key = HashCombine(key, T2_CACHE_VERSION);
         key = HashCombine(key, configuration_key(ty));
 
         vec(Module const *) homes = {0};
-        for (usize i = 0; i < compiler_declaration_count(ty); ++i) {
+
+        WITH_SCRATCH for (usize i = 0; i < compiler_declaration_count(ty); ++i) {
                 Module const *module = compiler_declared_symbol(ty, i)->mod;
                 bool seen = (module == NULL) || (module->source == NULL);
                 for (usize j = 0; !seen && j < vN(homes); ++j) {
@@ -34560,14 +34580,13 @@ declarations_key(Ty *ty)
                 if (seen) {
                         continue;
                 }
-                xvP(homes, module);
+                svP(homes, module);
                 u64 home;
                 if (!find_module_key(module->path, &home)) {
                         home = module_source_key(module);
                 }
                 key = HashCombine(key, home);
         }
-        xvF(homes);
 
         return (key == 0) ? 1 : key;
 }
@@ -34584,7 +34603,7 @@ declarations_cache_path(Ty *ty)
         int written = ty_snprintf(
                 path,
                 sizeof path,
-                "%s/(declarations)-%" PRIx64 ".t2c",
+                "%s/(declarations)-%"PRIx64".t2c",
                 directory,
                 configuration_key(ty)
         );
@@ -34612,6 +34631,7 @@ settle_declaration(T2Checker *checker, Symbol *symbol)
         }
 
         symbol->type = published_type(checker, type);
+
         if (binding->scheme != NULL && !binding->borrowed) {
                 publish_scheme(symbol, binding->scheme);
                 binding->borrowed = true;
@@ -34627,10 +34647,12 @@ write_declarations(T2Checker *checker, char const *path, u64 key)
         T2SymbolRemap remap = { .out = cache_symbol_out, .context = checker };
         cache->writer = t2_type_writer_new(checker->universe, remap);
 
-        byte_vector body = {0};
-        byte_vector file = {0};
+        byte_vector body  = {0};
+        byte_vector file  = {0};
+
         u32 count = 0;
         bool ok = (cache->writer != NULL);
+
         for (usize i = 0; ok && i < compiler_declaration_count(checker->ty); ++i) {
                 Symbol const *symbol = compiler_declared_symbol(checker->ty, i);
                 if (symbol->scheme == NULL && symbol->type == T2_TYPE_INVALID) {
@@ -34805,7 +34827,10 @@ t2_settle_declarations(Ty *ty)
 
         if (!restore_declarations(checker, path, key)) {
                 for (usize i = 0; i < compiler_declaration_count(ty); ++i) {
-                        settle_declaration(checker, compiler_declared_symbol(ty, i));
+                        settle_declaration(
+                                checker,
+                                compiler_declared_symbol(ty, i)
+                        );
                 }
                 (void)write_declarations(checker, path, key);
         }
@@ -35004,11 +35029,14 @@ check_nominal_value(
 )
 {
         T2Universe *universe = t2_global_universe();
+
         u64 symbol = t2_type_payload(universe, type);
         int tag    = t2_symbol_tag(symbol);
+
         if (t2_symbol_opaque(symbol) >= 0) {
                 return true;
         }
+
         if (tag > 0) {
                 if (value->type == VALUE_TAG) {
                         return value->tag == tag;

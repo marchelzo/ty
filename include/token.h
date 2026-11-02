@@ -178,6 +178,7 @@ typedef struct token {
                 Regex const *regex;
                 double real;
                 imax integer;
+                i128w ns;
                 u64 w[3];
         };
 } Token;

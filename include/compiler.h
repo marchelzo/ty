@@ -16,6 +16,7 @@ extern char const *QueryFile;
 extern Symbol const *QueryResult;
 extern Expr const *QueryExpr;
 extern Expr const *QueryCall;
+extern void const *OPAQUE_NOMINAL;
 
 typedef struct location Location;
 typedef struct expression Expr;
@@ -407,6 +408,12 @@ compiler_symbol_count(Ty *ty);
 
 Symbol *
 compiler_lookup(Ty *ty, char const *module, char const *name);
+
+char const *
+compiler_module_home(Module const *mod);
+
+Symbol *
+compiler_lookup_home(Ty *ty, char const *home, char const *name);
 
 Symbol *
 compiler_lookup_path(Ty *ty, Module const *mod, char const **parts, int n);

@@ -449,7 +449,7 @@ op_builtin_mod(Ty *ty)
                 if (right->ns == 0) {
                         ZeroDividePanic(ty);
                 }
-                COMPLETE(TIMEDELTA(IntMod(left->ns, right->ns)));
+                COMPLETE(TIMEDELTA(ChronoMod(left->ns, right->ns)));
 
         case PACK_TYPES(VALUE_INTEGER, VALUE_INTEGER):
                 if (right->z == 0) {

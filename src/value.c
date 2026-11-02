@@ -582,6 +582,12 @@ obj_hash(Ty *ty, Value const *v)
         }
 }
 
+inline static u64
+HashNs(i128 ns)
+{
+        return hash64((u64)ns ^ hash64((u64)(ns >> 64)));
+}
+
 static u64
 HashImpl(Ty *ty, Value const *val, Cycles *cs)
 {
@@ -591,9 +597,9 @@ HashImpl(Ty *ty, Value const *val, Cycles *cs)
         case VALUE_STRING:            return XXH3_64bits(ss(*val), sN(*val));
         case VALUE_INTEGER:           return hash64(val->z);
         case VALUE_REAL:              return flt_hash(val->real);
-        case VALUE_DURATION:          return hash64(val->ns);
-        case VALUE_TIMEDELTA:         return hash64(val->ns);
-        case VALUE_TIME:              return hash64(val->ns) ^ hash64(~val->clk);
+        case VALUE_DURATION:          return HashNs(val->ns);
+        case VALUE_TIMEDELTA:         return HashNs(val->ns);
+        case VALUE_TIME:              return HashNs(val->ns) ^ hash64(~val->clk);
         case VALUE_ARRAY:             return ary_hash(ty, val, cs);
         case VALUE_QUEUE:             return queue_hash(ty, val, cs);
         case VALUE_TUPLE:             return tpl_hash(ty, val, cs);
@@ -724,6 +730,7 @@ show_impl(
 
         byte_vector buf  = {0};
         ValueVector work = {0};
+        char        digits[41];
 
         svP(work, *root);
 
@@ -789,22 +796,22 @@ show_impl(
                         if (color) {
                                 sxdf(
                                         &buf,
-                                        "%sTime(%s%s%s, %s%"PRIi64"%s)%s",
+                                        "%sTime(%s%s%s, %s%s%s)%s",
                                         TERM(93),
                                         TERM(96),
                                         ChronoClockName(v.clk) ?: sfmt("%"PRIi64, (i64)v.clk),
                                         TERM(93),
                                         TERM(95),
-                                        v.ns,
+                                        ChronoDigits(digits, v.ns),
                                         TERM(93),
                                         TERM(0)
                                 );
                         } else {
                                 sxdf(
                                         &buf,
-                                        "Time(%s, %"PRIi64")",
+                                        "Time(%s, %s)",
                                         ChronoClockName(v.clk) ?: sfmt("%"PRIi64, (i64)v.clk),
-                                        v.ns
+                                        ChronoDigits(digits, v.ns)
                                 );
                         }
                         break;

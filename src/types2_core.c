@@ -46,6 +46,7 @@ node_flags_for(T2TypeKind kind)
 typedef struct t2_nominal_info {
         u64         symbol;
         char       *name;
+        char       *home;
         usize       arity;
         T2Variance *variance;
         vec(T2Type) supertypes;
@@ -632,6 +633,7 @@ t2_universe_free(T2Universe *universe)
 
         for (usize i = 0; i < vN(universe->nominals); ++i) {
                 ty_free(v__(universe->nominals, i).name);
+                ty_free(v__(universe->nominals, i).home);
                 ty_free(v__(universe->nominals, i).variance);
                 xvF(v__(universe->nominals, i).supertypes);
         }
@@ -1204,6 +1206,7 @@ t2_declare_nominal(
         }
 
         forget_relations(universe);
+
         T2NominalInfo *existing = find_nominal_mutable(universe, symbol);
         if (existing != NULL) {
                 if (
@@ -1212,7 +1215,6 @@ t2_declare_nominal(
                 ) {
                         return false;
                 }
-
                 for (usize i = 0; i < arity; ++i) {
                         existing->variance[i] = (variance == NULL) ? T2_INVARIANT : variance[i];
                 }
@@ -1225,10 +1227,13 @@ t2_declare_nominal(
         }
 
         char *owned_name = S2(name);
-        T2Variance *owned_variance = xtA(*owned_variance, arity);
+        T2Variance *owned_variance;
 
-        for (usize i = 0; i < arity; ++i) {
-                owned_variance[i] = (variance == NULL) ? T2_INVARIANT : variance[i];
+        if (variance != NULL) {
+                 owned_variance = xtA(*owned_variance, arity);
+                memcpy(owned_variance, variance, arity * sizeof (T2Variance));
+        } else {
+                owned_variance = NULL;
         }
 
         xvP(universe->nominals, ((T2NominalInfo) {
@@ -1237,6 +1242,7 @@ t2_declare_nominal(
                 .arity    = arity,
                 .variance = owned_variance
         }));
+
         t2_index_put(
                 &universe->nominal_index,
                 symbol,
@@ -1266,6 +1272,29 @@ t2_nominal_name(T2Universe const *universe, u64 symbol)
 {
         T2NominalInfo const *info = find_nominal(universe, symbol);
         return (info == NULL) ? NULL : info->name;
+}
+
+char const *
+t2_nominal_home(T2Universe const *universe, u64 symbol)
+{
+        T2NominalInfo const *info = find_nominal(universe, symbol);
+        return (info == NULL) ? NULL : info->home;
+}
+
+bool
+t2_nominal_set_home(T2Universe *universe, u64 symbol, char const *home)
+{
+        T2NominalInfo *info = find_nominal_mutable(universe, symbol);
+
+        if (info == NULL || home == NULL) {
+                return false;
+        }
+
+        if (info->home == NULL) {
+                info->home = S2(home);
+        }
+
+        return s_eq(info->home, home);
 }
 
 T2Type
