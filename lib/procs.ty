@@ -542,7 +542,7 @@ fn __ticks(n: Int) -> Duration {
 fn __boot-time() -> Time[time::CLOCK_REALTIME] {
     for line in (__PROC / 'stat').read-text().lines() {
         if let [_, btime] = line.match(/^btime\s+(\d+)$/) {
-            return Time(time.CLOCK_REALTIME, int(btime) * 1000000000)
+            return time::UNIX_EPOCH + (int(btime, 10) ?? 0) * 1s
         }
     }
     throw RuntimeError('missing btime in /proc/stat')
@@ -972,7 +972,7 @@ fn __proc-env(pid: Int) -> Array[String] { __proc-strings(pid).1 }
 
 fn __proc-started(pid: Int) -> Time[time::CLOCK_REALTIME] {
     let b = __bsd(pid)
-    Time(time.CLOCK_REALTIME, b.start_sec * 1000000000 + b.start_usec * 1000)
+    time::UNIX_EPOCH + b.start_sec * 1s + b.start_usec * 1us
 }
 
 fn __proc-cpu(pid: Int) -> Cpu {

@@ -160,16 +160,10 @@ pub class DatePicker < Component {
         __grid-offset = offset
         __grid-dim = dim
 
-        let month-names = [
-            '', 'January', 'February', 'March', 'April',
-            'May', 'June', 'July', 'August',
-            'September', 'October', 'November', 'December'
-        ]
+        let sunday   = date.Date(2023, 1, 1)
+        let day-hdrs = [(sunday + ((fd + i) % 7) * 1d).format('%a')[;2] for i in ..7].join(' ')
 
-        let day-names = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-        let day-hdrs = [day-names[(fd + i) % 7] for i in ..7].join(' ')
-
-        let title = "{month-names[__month]} {__year}"
+        let title = first.format('%B %Y')
         let w = 20
         let pad = max(w - title.width(), 0)
         let lpad = pad / 2

@@ -553,7 +553,7 @@ pub fn self-signed(
 ) -> (String, String) {
     need()
     let days   = int((lifetime + 1d - 1ns) / 1d)
-    let serial = (os.getpid() << 16) ^ (int(time.time()) / 1000000000)
+    let serial = (os.getpid() << 16) ^ time.unix(time.time())
     match x.self-signed(cn, days, san.join(','), serial) {
         what: String => throw SSLError(what),
         pair         => pair

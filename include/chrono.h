@@ -164,7 +164,7 @@ void
 ChronoCivilAt(Civil *c, i128 ns, TzZone const *zone);
 
 bool
-ChronoFormatCivil(Ty *ty, byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en);
+ChronoFormatCivil(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en);
 
 bool
 ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, TzZone const *zone, char *err, usize en);

@@ -161,10 +161,6 @@ pub class IoUringError < OSError {
     }
 }
 
-fn timespec(t: TimeDelta | Time[Any]) -> (Int, Int) {
-    (int(t) / 1000000000, int(t) % 1000000000)
-}
-
 fn relative(t: time::Timeout) -> Duration {
     (t :: Duration) ? t : time.until(t)
 }
@@ -318,7 +314,7 @@ pub class IoUring {
         let (arg, argsz) = (0, 0)
 
         if timeout != nil {
-            c.store(TS_T, __wait-ts, timespec(relative(timeout)))
+            c.store(TS_T, __wait-ts, time.timespec(relative(timeout)))
             (arg, argsz) = (int(__wait-arg), ARG_SIZE)
             flags |= IORING_ENTER_EXT_ARG
         }
@@ -403,7 +399,7 @@ pub class IoUring {
 
     __stash-ts(t: time::Timeout) -> Ptr {
         let p = __slot-ts + __next-slot()
-        c.store(TS_T, p, timespec(t))
+        c.store(TS_T, p, time.timespec(t))
         p
     }
 

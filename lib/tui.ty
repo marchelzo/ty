@@ -430,7 +430,7 @@ pub class Tqdm[T] : Iterable[T] {
             }
         }
 
-        parts.push(chalk" [#5e5e5e]{elapsed.secs:4.1}s[/]")
+        parts.push(chalk" [#5e5e5e]{elapsed:>5.1s}[/]")
 
         let line = parts.join()
 

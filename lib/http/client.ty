@@ -47,7 +47,7 @@ import _http as c
 import http.loop as hl
 import http.codec as codec
 import http.display as display
-import http.message (Headers, status-name)
+import http.message (Headers, status-name, parse-http-date)
 
 pub import http.url (URL, InvalidURL)
 pub import http.cookies (CookieJar, Cookie)
@@ -240,7 +240,7 @@ pub class Retry {
             if ra.match?(/^\d+$/) {
                 return (#ra > 9) ? max-backoff : min(abs(int(ra, 10) * 1s), max-backoff)
             }
-            if let $t = (try { time.time(time.strptime(ra, '%a, %d %b %Y %H:%M:%S GMT'), utc: true) }) {
+            if let $t = parse-http-date(ra) {
                 return min(time.until(t), max-backoff)
             }
         }

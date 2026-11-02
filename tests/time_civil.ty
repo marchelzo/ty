@@ -91,3 +91,11 @@ pub fn localizing-wall-times() {
     assert(time.localize(day + 238, wall(1, 30), 'EST5EDT,M3.2.0,M11.1.0', offset: -5h) == fold('later'))
     assert-throws(fold('reject'), ValueError, /ambiguous/)
 }
+
+pub fn unix-seconds-and-timespecs() {
+    assert(time.unix(T) == 1_709_640_489)
+    assert(time.unix(time::UNIX_EPOCH - 1ns) == -1)
+    assert(time.timespec(T) == {sec: 1_709_640_489, nsec: 12_345_678})
+    assert(time.timespec(-1500ms) == {sec: -2, nsec: 500_000_000})
+    assert(time.timespec(90s) == {sec: 90, nsec: 0})
+}

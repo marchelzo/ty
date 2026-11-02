@@ -551,7 +551,7 @@ pub class Cookie {
             path=parts[2],
             secure=(parts[3].upper() == 'TRUE'),
             http-only=parts[0].starts?('#HttpOnly_'),
-            expires=(expiry > 0) ? Time(time.CLOCK_REALTIME, expiry * 1000000000) : nil
+            expires=(expiry > 0) ? time::UNIX_EPOCH + expiry * 1s : nil
         )
     }
 
@@ -559,7 +559,7 @@ pub class Cookie {
         let domain = http-only ? "#HttpOnly_{self.domain}" : self.domain
         let include-subdomains = self.domain.starts?('.') ? 'TRUE' : 'FALSE'
         let secure-str = secure ? 'TRUE' : 'FALSE'
-        let expiry = (expires == nil) ? 0 : int(expires) / 1000000000
+        let expiry = match expires { nil => 0, $t => time.unix(t) }
         "{domain}\t{include-subdomains}\t{path}\t{secure-str}\t{expiry}\t{name}\t{value}"
     }
 
@@ -570,7 +570,7 @@ pub class Cookie {
         if secure       { parts.push('Secure')            }
         if http-only    { parts.push('HttpOnly')          }
         if let $t = expires {
-            parts.push("Expires={time.strftime('%a, %d %b %Y %H:%M:%S GMT', time.gmtime(t))}")
+            parts.push("Expires={time.format(t, '%a, %d %b %Y %T GMT', 'UTC')}")
         }
         parts.join('; ')
     }

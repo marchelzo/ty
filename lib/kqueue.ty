@@ -193,9 +193,9 @@ pub class Kqueue {
 
     poll(timeout: ?time::Timeout = nil) -> Array[Event] {
         let tsp = if let $t = timeout {
-            let nanos = int((t :: Duration) ? t : time.until(t))
-            __ts.sec  = nanos / 1_000_000_000
-            __ts.nsec = nanos % 1_000_000_000
+            let ts = time.timespec((t :: Duration) ? t : time.until(t))
+            __ts.sec  = ts.sec
+            __ts.nsec = ts.nsec
             __ts.get()
         }
         let n = kevent(__fd, nil, 0, __buf, __cap, tsp)

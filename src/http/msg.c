@@ -1479,33 +1479,6 @@ TY_BUILTIN(http_sse)
         return buf_string(ty, &out);
 }
 
-// _http.date(t: Int) -> String
-TY_BUILTIN(http_date)
-{
-        static char const *const days[]   = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-        static char const *const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-        time_t tt = t;
-        struct tm tm;
-        char buf[40];
-
-        gmtime_r(&tt, &tm);
-
-        int n = ty_snprintf(
-                buf,
-                sizeof buf,
-                "%s, %02d %s %04d %02d:%02d:%02d GMT",
-                days[tm.tm_wday],
-                tm.tm_mday,
-                months[tm.tm_mon],
-                tm.tm_year + 1900,
-                tm.tm_hour,
-                tm.tm_min,
-                tm.tm_sec
-        );
-
-        return vSs(buf, n);
-}
-
 static u8 const *
 find(u8 const *p, usize n, u8 const *w, usize wn)
 {

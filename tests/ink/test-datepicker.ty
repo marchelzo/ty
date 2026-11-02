@@ -17,6 +17,7 @@ pub fn keys-move-by-days-weeks-and-months() {
 
     h.focus!(dp)
     assert(h.plain-text.contains?('January 2024'))
+    assert(h.plain-text.contains?('Su Mo Tu We Th Fr Sa'))
 
     h.right()
     assert(app.picked == Date(2024, 2, 1))

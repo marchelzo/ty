@@ -190,7 +190,7 @@ UnitFor(u128 n)
 }
 
 static void
-ShowScaled(Ty *ty, byte_vector *buf, i128 ns, i64 u, int prec, bool point)
+ShowScaled(byte_vector *buf, i128 ns, i64 u, int prec, bool point)
 {
         char        out[41];
         u128        n     = Magnitude(ns);
@@ -217,21 +217,21 @@ ShowScaled(Ty *ty, byte_vector *buf, i128 ns, i64 u, int prec, bool point)
         }
 
         if (ns < 0 && (whole != 0 || frac != 0)) {
-                svP(*buf, '-');
+                xvP(*buf, '-');
         }
 
         digits = Digits(out + 40, whole);
-        svPn(*buf, digits, strlen(digits));
+        xvPn(*buf, digits, strlen(digits));
 
         if (p > 0) {
                 ty_snprintf(out, sizeof out, ".%0*"PRIu64, p, frac);
-                svPn(*buf, out, strlen(out));
+                xvPn(*buf, out, strlen(out));
         } else if (point && prec < 0) {
-                svPn(*buf, ".0", 2);
+                xvPn(*buf, ".0", 2);
         }
 
         for (int i = 18; i < prec; ++i) {
-                svP(*buf, '0');
+                xvP(*buf, '0');
         }
 }
 
@@ -351,7 +351,6 @@ ChronoCivilAt(Civil *c, i128 ns, TzZone const *zone)
 }
 
 typedef struct {
-        Ty          *ty;
         byte_vector *buf;
         Civil const *c;
         char        *err;
@@ -377,42 +376,39 @@ Missing(Fmt *f, char conv, u8 part)
 static void
 PutNumber(Fmt *f, i64 n, int width, char pad, bool expanded)
 {
-        Ty  *ty = f->ty;
         char digits[24];
         int  k  = ty_snprintf(digits, sizeof digits, "%"PRIu64, (n < 0) ? -(u64)n : (u64)n);
 
         if (expanded && (n < 0 || n > 9999)) {
-                svP(*f->buf, (n < 0) ? '-' : '+');
+                xvP(*f->buf, (n < 0) ? '-' : '+');
                 width = max(width, 6);
         } else if (n < 0) {
-                svP(*f->buf, '-');
+                xvP(*f->buf, '-');
         }
 
         for (int i = k; pad != '\0' && i < width; ++i) {
-                svP(*f->buf, pad);
+                xvP(*f->buf, pad);
         }
 
-        svPn(*f->buf, digits, k);
+        xvPn(*f->buf, digits, k);
 }
 
 static void
 PutText(Fmt *f, char const *s, usize n, bool upper, int width)
 {
-        Ty *ty = f->ty;
 
         for (int i = (int)n; i < width; ++i) {
-                svP(*f->buf, ' ');
+                xvP(*f->buf, ' ');
         }
 
         for (usize i = 0; i < n; ++i) {
-                svP(*f->buf, upper ? toupper((u8)s[i]) : s[i]);
+                xvP(*f->buf, upper ? toupper((u8)s[i]) : s[i]);
         }
 }
 
 static void
 PutFraction(Fmt *f, char conv, bool dot, int width)
 {
-        Ty  *ty = f->ty;
         char digits[16];
         int  k  = (width > 0) ? min(width, 9) : 9;
 
@@ -423,13 +419,13 @@ PutFraction(Fmt *f, char conv, bool dot, int width)
         }
 
         if (dot && k > 0) {
-                svP(*f->buf, '.');
+                xvP(*f->buf, '.');
         }
 
         if (k > 0) {
-                svPn(*f->buf, digits, k);
+                xvPn(*f->buf, digits, k);
         } else if (!dot) {
-                svP(*f->buf, '0');
+                xvP(*f->buf, '0');
         }
 }
 
@@ -456,7 +452,6 @@ OffsetText(char out[static 16], i32 off, int colons)
 static bool
 Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
 {
-        Ty          *ty   = f->ty;
         Civil const *c    = f->c;
         char const  *text = NULL;
         usize        tn   = 0;
@@ -467,7 +462,7 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
         i64          iso;
 
         if ((text = Composite(conv)) != NULL) {
-                return ChronoFormatCivil(ty, f->buf, text, strlen(text), c, f->err, f->en);
+                return ChronoFormatCivil(f->buf, text, strlen(text), c, f->err, f->en);
         }
 
         if (strchr("YCyGgmdejuwVUWaAbhB", conv) != NULL && !(c->has & CIVIL_DATE)) {
@@ -553,14 +548,14 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
 }
 
 bool
-ChronoFormatCivil(Ty *ty, byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en)
+ChronoFormatCivil(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en)
 {
-        Fmt         f   = { ty, buf, c, err, en };
+        Fmt         f   = { buf, c, err, en };
         char const *end = s + n;
 
         while (s < end) {
                 if (*s != '%') {
-                        svP(*buf, *s++);
+                        xvP(*buf, *s++);
                         continue;
                 }
 
@@ -583,7 +578,7 @@ ChronoFormatCivil(Ty *ty, byte_vector *buf, char const *s, usize n, Civil const 
                 }
 
                 if (s == end) {
-                        svPn(*buf, start, end - start);
+                        xvPn(*buf, start, end - start);
                         break;
                 }
 
@@ -632,7 +627,7 @@ ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, T
         }
 
         if (v->type == VALUE_TIME && memchr(s, '%', n) != NULL) {
-                return ChronoFormatCivil(ty, buf, s, n, &c, err, en);
+                return ChronoFormatCivil(buf, s, n, &c, err, en);
         }
 
         prec = FormatPrecision(&s, end);
@@ -642,11 +637,11 @@ ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, T
         }
 
         if (v->type == VALUE_TIME && prec == -1 && IsWallClock(v->clk)) {
-                return ChronoFormatCivil(ty, buf, DateFormat, sizeof DateFormat - 1, &c, err, en);
+                return ChronoFormatCivil(buf, DateFormat, sizeof DateFormat - 1, &c, err, en);
         }
 
         if (v->type == VALUE_TIME) {
-                ShowScaled(ty, buf, v->ns, TY_S, prec, true);
+                ShowScaled(buf, v->ns, TY_S, prec, true);
                 return true;
         }
 
@@ -656,14 +651,14 @@ ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, T
 
         if (unit == 0 && prec == -1) {
                 char const *dur = ChronoShowDuration(ty, v->ns);
-                svPn(*buf, dur, strlen(dur));
+                xvPn(*buf, dur, strlen(dur));
                 return true;
         }
 
         unit = (unit != 0) ? unit : UnitFor(abs);
 
-        ShowScaled(ty, buf, v->ns, unit, prec, false);
-        svPn(*buf, UnitName(unit), strlen(UnitName(unit)));
+        ShowScaled(buf, v->ns, unit, prec, false);
+        xvPn(*buf, UnitName(unit), strlen(UnitName(unit)));
 
         return true;
 

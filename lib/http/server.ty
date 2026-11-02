@@ -1602,7 +1602,7 @@ pub class Server : Handler {
             }),
 
             true, 'combined' => do {
-                let when = time.strftime('%d/%b/%Y:%H:%M:%S +0000', time.gmtime(entry.time))
+                let when = time.format(entry.time, '%d/%b/%Y:%T %z', 'UTC')
                 let clean = (s: String | nil) -> (s ?? '-').sub(/["\\\x00-\x1F]/, '?')
                 "{entry.remote ?? '-'} - - [{when}] \"{clean(entry.method)} {clean(entry.target)} {entry.protocol}\" {status} {bytes} \"{clean(entry.referer)}\" \"{clean(entry.agent)}\" {duration:.0us} {entry.id}"
             },

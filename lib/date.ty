@@ -9,11 +9,6 @@ use Civil = Date | TimeOfDay | DateTime | Zoned
 
 const EPOCH = chrono::UNIX_EPOCH
 
-const MONTHS = [
-    'January', 'February', 'March',     'April',   'May',      'June',
-    'July',    'August',   'September', 'October', 'November', 'December'
-]
-
 const UTC-NAMES = ['Z', 'UTC', 'GMT', 'UT']
 
 fn fdiv(n: Int, d: Int) -> Int {
@@ -948,10 +943,6 @@ fn zoned-of(tm: chrono::Tm, zone: Zone | String | nil, prefer: String = 'compati
     zoned-at(d.at(time-of(tm) ?? MIDNIGHT), offset, tm.?zone, tm.?tz, zone, prefer)
 }
 
-fn name-index(names: Array[String], s: String) -> Int {
-    names.map(\_[;3].lower()).search(s[;3].lower())! + 1
-}
-
 fn fuzzy-offset(text: String) -> TimeDelta {
     let s = text.upper()
     let o = match s.match(/^(?:UTC|GMT|UT)([+-])(\d{1,2})(?::?(\d{2}))?$/) {
@@ -1010,7 +1001,7 @@ class Scan {
     }
 
     month-name(g: Array[String]) -> String {
-        month = name-index(MONTHS, g[1])
+        month = (chrono.strptime(g[1], '%b').?mon ?? 0) + 1
         ' '
     }
 

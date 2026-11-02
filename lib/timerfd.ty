@@ -20,7 +20,7 @@ C! fn {
 }
 
 fn span(sec: Int, nsec: Int) -> Duration {
-    Duration(sec * 1000000000 + nsec)
+    Duration(sec * int(1s) + nsec)
 }
 
 pub class TimerFD {
@@ -35,11 +35,13 @@ pub class TimerFD {
     fd -> Int { __fd }
 
     set(initial: Duration | Time[Any], interval: Duration = 0s, flags: Int = 0) -> Int {
-        let abs? = !(initial :: Duration)
-        __spec.value_sec     = int(initial)  / 1000000000
-        __spec.value_nsec    = int(initial)  % 1000000000
-        __spec.interval_sec  = int(interval) / 1000000000
-        __spec.interval_nsec = int(interval) % 1000000000
+        let abs?  = !(initial :: Duration)
+        let value = time.timespec(initial)
+        let every = time.timespec(interval)
+        __spec.value_sec     = value.sec
+        __spec.value_nsec    = value.nsec
+        __spec.interval_sec  = every.sec
+        __spec.interval_nsec = every.nsec
         timerfd_settime(__fd, flags | (abs? ? TFD_TIMER_ABSTIME : 0), __spec.get(), nil)
     }
 

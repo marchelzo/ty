@@ -86,29 +86,29 @@ fn parse-int(s: String, context: String = 'integer') -> Int {
     int(s, 10) ?? throw ICalError("invalid {context}: '{s}'")
 }
 
+const BASIC_DATE      = '%Y%m%d'
+const BASIC_DATE_TIME = '%Y%m%dT%H%M%S'
+
 fn parse-basic-date(s: String) -> Date {
     if #s != 8 {
         throw ICalError("invalid DATE value: '{s}'")
     }
-    Date(
-        parse-int(s[;4], 'year'),
-        parse-int(s[4;6], 'month'),
-        parse-int(s[6;8], 'day')
-    )
+    try {
+        Date.parse(s, BASIC_DATE)
+    } catch e: ValueError {
+        throw ICalError("invalid DATE value: '{s}'")
+    }
 }
 
 fn parse-basic-date-time(s: String) -> civil.DateTime {
-    if #s != 15 || s[8] != 'T' {
+    if #s != 15 {
         throw ICalError("invalid DATE-TIME value: '{s}'")
     }
-    civil.DateTime(
-        parse-int(s[;4], 'year'),
-        parse-int(s[4;6], 'month'),
-        parse-int(s[6;8], 'day'),
-        parse-int(s[9;11], 'hour'),
-        parse-int(s[11;13], 'minute'),
-        parse-int(s[13;15], 'second')
-    )
+    try {
+        civil.DateTime.parse(s, BASIC_DATE_TIME)
+    } catch e: ValueError {
+        throw ICalError("invalid DATE-TIME value: '{s}'")
+    }
 }
 
 pub fn parse-date-time(value: String, tzid: ?String = nil, value-type: ?String = nil) -> DateTime {
@@ -130,14 +130,8 @@ pub fn parse-date-time(value: String, tzid: ?String = nil, value-type: ?String =
 
 pub fn format-date-time(value: DateTime) -> String {
     match value.value {
-        dt: civil.DateTime => {
-            let out = "{dt.year:04}{dt.month:02}{dt.day:02}T{dt.hour:02}{dt.minute:02}{dt.second:02}"
-            if value.utc? {
-                out += 'Z'
-            }
-            out
-        },
-        d: Date => "{d.year:04}{d.month:02}{d.day:02}"
+        dt: civil.DateTime => dt.format(value.utc? ? "{BASIC_DATE_TIME}Z" : BASIC_DATE_TIME),
+        d: Date            => d.format(BASIC_DATE)
     }
 }
 

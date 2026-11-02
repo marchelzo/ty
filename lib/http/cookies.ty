@@ -3,16 +3,25 @@
  * for the server, and `CookieJar`, the client's cookie store.
  */
 import time
-pub import _http (cookies as parse-cookies, date as http-date)
+import date (DateTime, UTC)
+pub import _http (cookies as parse-cookies)
 import path (Path)
 import http.url (URL)
-import http.message (Headers)
+import http.message (Headers, http-date)
 
 const COOKIE_NAME  = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 const COOKIE_VALUE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/
 const COOKIE_ATTR  = /^[^;\x00-\x1F\x7F]*$/
 
-const MONTHS = %{'jan': 0, 'feb': 1, 'mar': 2, 'apr': 3, 'may': 4, 'jun': 5, 'jul': 6, 'aug': 7, 'sep': 8, 'oct': 9, 'nov': 10, 'dec': 11}
+const MONTHS = %{
+    'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4,  'may': 5,  'jun': 6,
+    'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12
+}
+
+const DATE_DELIMITERS = /[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/
+const DATE_CLOCK      = /^(\d{1,2}):(\d{1,2}):(\d{1,2})/
+const DATE_DAY        = /^\d{1,2}(?!\d)/
+const DATE_YEAR       = /^\d{2,4}(?!\d)/
 
 const MAX_COOKIES_PER_DOMAIN = 180
 const MAX_COOKIES            = 3000
@@ -21,10 +30,6 @@ const MAX_LIFETIME           = 400d
 use Wall = Time[time::CLOCK_REALTIME]
 
 const EPOCH: Wall = time::UNIX_EPOCH
-
-fn unix(t: Wall) -> Int {
-    int(t) / 1_000_000_000
-}
 
 fn unquote(s: String) -> String {
     s.sub(/^"(.*)"$/, &1)
@@ -56,7 +61,7 @@ pub fn format-set-cookie(
         parts.push("Max-Age={int(max-age.seconds)}")
     }
     if expires != nil {
-        parts.push("Expires={http-date(unix(expires))}")
+        parts.push("Expires={http-date(expires)}")
     }
     for (attr, v) in [('Path', path), ('Domain', domain)] {
         if v :: String {
@@ -92,61 +97,36 @@ pub fn format-set-cookie(
 
 /// RFC 6265 section 5.1.1 cookie-date parsing; nil when unparseable.
 pub fn parse-cookie-date(s: String) -> ?Wall {
-    let hour = nil
-    let minute = nil
-    let second = nil
-    let day = nil
+    let clock = nil
+    let day   = nil
     let month = nil
-    let year = nil
+    let year  = nil
 
-    for token in s.split(/[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/) {
-        if token == '' {
-            continue
-        }
-        if hour == nil {
-            if let [_, h, m, sec] = token.match(/^(\d{1,2}):(\d{1,2}):(\d{1,2})/) {
-                hour = int(h, 10)
-                minute = int(m, 10)
-                second = int(sec, 10)
-                continue
-            }
-        }
-        if day == nil {
-            if let $d = token.match(/^\d{1,2}(?!\d)/) {
-                day = int(d, 10)
-                continue
-            }
-        }
-        if month == nil {
-            if let $mon = MONTHS[token.lower().match(/^[a-z]{3}/) ?? ''] {
-                month = mon
-                continue
-            }
-        }
-        if year == nil {
-            if let $y = token.match(/^\d{2,4}(?!\d)/) {
-                year = int(y, 10)
-                continue
-            }
+    for token in s.split(DATE_DELIMITERS) {
+        match if {
+            clock == nil and let [_, *hms] = token.match(DATE_CLOCK) => { clock = hms.map(int@(_, 10)) },
+            day   == nil and let $d        = token.match(DATE_DAY)   => { day   = int(d, 10)          },
+            month == nil and let $m        = MONTHS[token[;3].lower()] => { month = m                },
+            year  == nil and let $y        = token.match(DATE_YEAR)  => { year  = int(y, 10)          }
         }
     }
 
-    let $y = year or return nil
-    let $d = day or return nil
-    let $mon = month or return nil
-    let $h = hour or return nil
+    let $hms = clock or return nil
+    let $d   = day   or return nil
+    let $m   = month or return nil
+    let $y   = year  or return nil
 
-    if y >= 70 && y <= 99 {
-        y += 1900
-    } else if y < 70 {
-        y += 2000
-    }
+    let y = (y < 70)  ? y + 2000
+          : (y < 100) ? y + 1900
+          :             y
 
-    if d < 1 || d > 31 || y < 1601 || h > 23 || (minute ?? 0) > 59 || (second ?? 0) > 59 {
+    if y < 1601 {
         return nil
     }
 
-    time.time({sec: second ?? 0, min: minute ?? 0, hour: h, mday: d, mon: mon, year: min(y, 2261) - 1900}, utc: true)
+    let dt = (try { DateTime(y, m, d, *hms) } catch _: ValueError { nil }) ?? return nil
+
+    dt.zoned(UTC).instant
 }
 
 pub class Cookie {
@@ -441,13 +421,7 @@ pub class CookieJar {
         let now = time.time()
         let ^_ = __lock.lock()
         let out = [ck for ck in __cookies if !ck.expired?(now) && (ck.domain == '' || ck.matches?(u))]
-        out.sort!(cmp: fn (a, b) {
-            if a.path.size() != b.path.size() {
-                return b.path.size() - a.path.size()
-            }
-            (a.created < b.created) ? -1 : ((a.created > b.created) ? 1 : 0)
-        })
-        out
+        out.sort!(cmp: (a, b) -> (b.path.size() - a.path.size()) || (a.created <=> b.created))
     }
 
     /// The `Cookie` header value for `url`, or nil.
@@ -507,7 +481,7 @@ pub class CookieJar {
                 ck.host-only? ? 'FALSE' : 'TRUE',
                 ck.path,
                 ck.secure? ? 'TRUE' : 'FALSE',
-                str(unix(ck.expires ?? EPOCH)),
+                "{ck.expires ?? EPOCH:%s}",
                 ck.name,
                 ck.value
             ].join('\t'))
@@ -528,7 +502,7 @@ pub class CookieJar {
             if #f != 7 {
                 continue
             }
-            let exp = (try { int(f[4], 10) }) ?? 0
+            let exp = int(f[4], 10) ?? 0
             add(Cookie(
                 f[5],
                 f[6],

@@ -6,9 +6,26 @@
 pub import _http as c (reason as status-name)
 import json
 import os
+import time
 import http.display as display
 
 pub use HttpVersion = {major: Int, minor: Int}
+
+pub const HTTP_DATE = '%a, %d %b %Y %T GMT'
+
+/// Formats `t` as an RFC 9110 HTTP-date (IMF-fixdate).
+pub fn http-date(t: Time[time::CLOCK_REALTIME]) -> String {
+    time.format(t, HTTP_DATE, 'UTC')
+}
+
+/// Parses an RFC 9110 HTTP-date (IMF-fixdate); nil when it is not one.
+pub fn parse-http-date(s: String) -> Time[time::CLOCK_REALTIME] | nil {
+    try {
+        time.time(time.strptime(s, HTTP_DATE), utc: true)
+    } catch _: ValueError {
+        nil
+    }
+}
 pub use Upload      = {name: String, type: String | nil, path: String}
 
 pub const V10: HttpVersion = {major: 1, minor: 0}

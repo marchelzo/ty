@@ -1,7 +1,6 @@
 import os
 import time
-import _http as c
-import http.message (Request, HttpError)
+import http.message (Request, HttpError, http-date, parse-http-date)
 
 pub import http.form (MIME, mime-of)
 
@@ -19,19 +18,14 @@ fn directory?(st: os.Stat) -> Bool {
     (st.mode & S_IFMT) == S_IFDIR
 }
 
-fn unix(t: Time[time::CLOCK_REALTIME]) -> Int {
-    int(t) / 1000000000
-}
-
 fn etag-of(st: os.Stat, suffix: String) -> String {
     "W/\"{st.size:x}-{int(st.mtime):x}{suffix}\""
 }
 
 fn parse-date(s: String) -> Int | nil {
-    try {
-        unix(time.time(time.strptime(s, '%a, %d %b %Y %H:%M:%S GMT'), utc: true))
-    } catch _ {
-        nil
+    match parse-http-date(s) {
+        nil => nil,
+        $t  => time.unix(t)
     }
 }
 
@@ -149,7 +143,7 @@ pub fn send-file(
         rsp.header('Vary', 'Accept-Encoding')
     }
 
-    let mtime = unix(st.mtime)
+    let mtime = time.unix(st.mtime)
     let et = etag-of(st, (coding == nil) ? '' : "-{coding}")
 
     rsp.content-type = content-type ?? mime-of(path)
@@ -160,7 +154,7 @@ pub fn send-file(
         rsp.header('ETag', et)
     }
     if last-modified {
-        rsp.header('Last-Modified', c.date(mtime))
+        rsp.header('Last-Modified', http-date(st.mtime))
     }
     if max-age != nil {
         rsp.header('Cache-Control', "public, max-age={int(max-age.seconds)}{immutable ? ', immutable' : ''}")

@@ -1,6 +1,8 @@
 import http
 import os
 import json
+import time
+import http.message (parse-http-date)
 import _client (serve, Client, get, dial, send, read-all, fd-closed?, xread)
 
 fn routes(srv) {
@@ -173,7 +175,8 @@ pub fn headers-roundtrip() {
         assert(text.contains?('X-One: 1\r\n'))
         assert(text.contains?('Set-Cookie: a=1\r\n'))
         assert(text.contains?('Set-Cookie: b=2\r\n'))
-        assert(text.contains?('Date: '))
+        let [_, date] = text.match(/\r\nDate: ([^\r]+)\r\n/) ?? throw 'no Date header'
+        assert(abs(parse-http-date(date)! - time.time()) < 5s, date)
         assert(text.ends?('yes'))
         c.close()
     })

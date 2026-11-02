@@ -8800,12 +8800,14 @@ FormatOrThrow(Ty *ty, char const *_name__, Value const *x, Value const *spec, Ci
         bool        ok       = false;
 
         WITH_SCRATCH {
-                ok = (c != NULL) ? ChronoFormatCivil(ty, &buf, (char const *)ss(*spec), sN(*spec), c, err, sizeof err)
+                ok = (c != NULL) ? ChronoFormatCivil(&buf, (char const *)ss(*spec), sN(*spec), c, err, sizeof err)
                                  : ChronoFormat(ty, &buf, x, (char const *)ss(*spec), sN(*spec), zone, err, sizeof err);
                 if (ok) {
                         str = vSs(vv(buf), vN(buf));
                 }
         }
+
+        xvF(buf);
 
         if (!ok) {
                 ChronoValueError(ty, "%s: %s", _name__, err);
@@ -8838,6 +8840,27 @@ TY_BUILTIN_RAW(time_utcoffset)
         TzZone const *z  = ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 1, "zone"), TzSystem());
 
         return TIMEDELTA(ChronoSeconds(TzAt(z, ChronoEpochSeconds(ns))->offset));
+}
+
+// time.unix(t: Time[time::CLOCK_REALTIME]) -> Int
+TY_BUILTIN_RAW(time_unix)
+{
+        ASSERT_ARGC("time.unix()", 1);
+        return INTEGER(ChronoEpochSeconds(INSTANT_ARG(0, CLOCK_REALTIME)));
+}
+
+// time.timespec(x: TimeDelta | Time[Any]) -> time::Timespec
+TY_BUILTIN_RAW(time_timespec)
+{
+        ASSERT_ARGC("time.timespec()", 1);
+
+        Value      x   = ARGx(0, VALUE_TIME, VALUE_DURATION, VALUE_TIMEDELTA);
+        i64 const  sec = ChronoEpochSeconds(x.ns);
+
+        return vTn(
+                "sec",  INTEGER(sec),
+                "nsec", INTEGER((i64)(x.ns - (i128)sec * TY_S))
+        );
 }
 
 // time.localize(

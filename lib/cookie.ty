@@ -10,7 +10,7 @@ import path (Path)
 import dirs
 import sh
 import sqlite (SQLite)
-import time (UNIX_EPOCH, NTFS_EPOCH)
+import time (UNIX_EPOCH, NTFS_EPOCH, unix)
 #|if __apple__
 import apple
 #|]
@@ -30,7 +30,7 @@ fn unix-time(secs: ?Float) -> ?Wall {
 fn unix-secs(t: ?Wall) -> Int {
     match t {
         nil => 0,
-        t   => int(t) / 1000000000
+        t   => unix(t)
     }
 }
 

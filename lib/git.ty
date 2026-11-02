@@ -717,9 +717,7 @@ pub class Signature {
             throw ValueError('git signatures require a whole-minute UTC offset')
         }
 
-        let nanos = int(z.instant - time::UNIX_EPOCH)
-
-        self.init(name, email, nanos / 1_000_000_000 - int(nanos % 1_000_000_000 < 0), int(z.offset) / int(1m))
+        self.init(name, email, time.unix(z.instant), int(z.offset) / int(1m))
     }
 
     init(name: String, email: String, seconds: Int, offset: Int = 0) {

@@ -4,10 +4,6 @@ import ssl
 
 const MAX_COOKIE = 4000
 
-fn unix(t: Time[time::CLOCK_REALTIME]) -> Int {
-    int(t) / 1000000000
-}
-
 pub use SessionData = Dict[String, _];
 
 pub trait Store {
@@ -217,7 +213,7 @@ pub class Sessions {
         if store == nil {
             let $blob = ssl.b64url-decode(value) or return (nil, nil)
             let payload = try { json.parse(blob.str!()) } catch _ { nil }
-            if payload :: Dict && (payload['exp'] ?? 0) > unix(time.time()) {
+            if payload :: Dict && (payload['exp'] ?? 0) > time.unix(time.time()) {
                 return (nil, payload['data'])
             }
             (nil, nil)
@@ -268,7 +264,7 @@ pub class Sessions {
         }
 
         if store == nil {
-            let payload = json.encode(%{'exp': unix(time.time() + max-age), 'data': s.data})
+            let payload = json.encode(%{'exp': time.unix(time.time() + max-age), 'data': s.data})
             let value = sign(ssl.b64url(payload), secrets)
             if value.size() + name.size() > MAX_COOKIE {
                 throw RuntimeError("http: session cookie too large ({value.size()} bytes); use a server-side store")

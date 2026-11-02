@@ -1,0 +1,60 @@
+import http.cookies (CookieJar, Cookie, format-set-cookie, parse-cookie-date, parse-set-cookie)
+import http.url (URL)
+import date (Zoned, UTC)
+import os
+import time
+
+fn utc(text: String) -> Time[time::CLOCK_REALTIME] {
+    Zoned.parse(text).instant
+}
+
+pub fn cookie-dates() {
+    let when = utc('2015-10-21T07:28:00Z')
+    for text in [
+        'Wed, 21 Oct 2015 07:28:00 GMT',
+        'Wed, 21-Oct-15 07:28:00 GMT',
+        'Wednesday, 21-Oct-2015 07:28:00 GMT',
+        'Wed Oct 21 07:28:00 2015',
+        '07:28:00 2015 oct 21'
+    ] {
+        assert(parse-cookie-date(text) == when, text)
+    }
+    assert(parse-cookie-date('Sun, 06 Nov 94 08:49:37 GMT') == utc('1994-11-06T08:49:37Z'))
+    assert(parse-cookie-date('Thu, 01 Jan 9999 00:00:00 GMT') == utc('9999-01-01T00:00:00Z'))
+    for bad in [
+        'Fri, 30 Feb 2024 10:00:00 GMT',
+        'Wed, 21 Oct 1600 07:28:00 GMT',
+        'Wed, 21 Oct 2015 24:00:00 GMT',
+        'Wed, 21 Oct 2015',
+        'whenever'
+    ] {
+        assert(parse-cookie-date(bad) == nil, bad)
+    }
+}
+
+pub fn set-cookie-dates() {
+    let header = format-set-cookie('a', 'b', expires: utc('2015-10-21T07:28:00Z'), max-age: 90s)
+    assert(header == 'a=b; Max-Age=90; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/; HttpOnly; SameSite=Lax')
+
+    let now = utc('2024-01-01T00:00:00Z')
+    let url = URL('https://example.com/a/b')
+    let ck  = parse-set-cookie('a=b; Expires=Wed, 21 Oct 2015 07:28:00 GMT', url, now)!
+    assert(ck.expired?(now))
+    let fresh = parse-set-cookie('a=b; Max-Age=60; Expires=Wed, 21 Oct 2015 07:28:00 GMT', url, now)!
+    assert(fresh.expires == now + 60s)
+    let capped = parse-set-cookie('a=b; Max-Age=999999999', url, now)!
+    assert(capped.expires == now + 400d)
+}
+
+pub fn cookies-txt-keeps-expiry() {
+    let file = "/tmp/ty-http-cookies-{os.getpid()}.txt"
+    let jar  = CookieJar()
+    let until = utc('2099-01-01T00:00:00Z')
+    jar.add(Cookie('kept', 'yes', domain: 'example.com', expires: until))
+    jar.set('session', 'no')
+    jar.save(file)
+    let loaded = CookieJar().load(file)
+    os.unlink(file)
+    assert(#loaded == 1 && loaded['kept'] == 'yes')
+    assert(loaded.cookies()[0].expires == until)
+}

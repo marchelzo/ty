@@ -93,30 +93,27 @@ LoopTick(Loop *L)
 void
 LoopDate(Loop *L)
 {
-        static char const *const days[]   = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-        static char const *const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-        time_t t = time(NULL);
-        struct tm tm;
+        static char const HttpDate[] = "%a, %d %b %Y %T GMT";
+
+        time_t      t   = time(NULL);
+        Civil       c   = {0};
+        byte_vector buf = {0};
+        char        err[64];
 
         if (t == L->dsec) {
                 return;
         }
 
         L->dsec = t;
-        gmtime_r(&t, &tm);
 
-        L->ndate = ty_snprintf(
-                L->date,
-                sizeof L->date,
-                "%s, %02d %s %04d %02d:%02d:%02d GMT",
-                days[tm.tm_wday],
-                tm.tm_mday,
-                months[tm.tm_mon],
-                tm.tm_year + 1900,
-                tm.tm_hour,
-                tm.tm_min,
-                tm.tm_sec
-        );
+        ChronoCivilAt(&c, ChronoSeconds(t), TzUtc());
+
+        if (ChronoFormatCivil(&buf, HttpDate, sizeof HttpDate - 1, &c, err, sizeof err)) {
+                L->ndate = (int)min(vN(buf), sizeof L->date - 1);
+                memcpy(L->date, vv(buf), L->ndate);
+        }
+
+        xvF(buf);
 }
 
 void
