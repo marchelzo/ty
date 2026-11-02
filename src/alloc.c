@@ -177,23 +177,18 @@ ExpandArena(Ty *ty)
         }
 }
 
-static struct {
-        char const *lo;
-        char const *hi;
-}                *GcArenas;
-static usize      NGcArenas;
-static usize      CGcArenas;
+static vec(Arena)  GcArenas;
 static TySpinLock GcArenaLock = TY_MUTEX_INIT;
 
 static usize
 ArenaFind(void const *p)
 {
         usize lo = 0;
-        usize hi = NGcArenas;
+        usize hi = vN(GcArenas);
 
         while (lo < hi) {
                 usize mid = lo + (hi - lo) / 2;
-                if (GcArenas[mid].lo <= (char const *)p) {
+                if (v__(GcArenas, mid).base <= (char const *)p) {
                         lo = mid + 1;
                 } else {
                         hi = mid;
@@ -203,24 +198,21 @@ ArenaFind(void const *p)
         return lo;
 }
 
+static Arena *
+ArenaAt(void const *p)
+{
+        usize i = ArenaFind(p);
+
+        return (i > 0 && (char const *)p < v__(GcArenas, i - 1).end)
+             ? v_(GcArenas, i - 1)
+             : NULL;
+}
+
 static void
-ArenaNote(char const *lo, char const *hi)
+ArenaNote(Arena const *a)
 {
         TySpinLockLock(&GcArenaLock);
-
-        if (NGcArenas == CGcArenas) {
-                CGcArenas = (CGcArenas == 0) ? 64 : 2 * CGcArenas;
-                GcArenas  = mrealloc(GcArenas, CGcArenas * sizeof *GcArenas);
-        }
-
-        usize i = ArenaFind(lo);
-
-        memmove(GcArenas + i + 1, GcArenas + i, (NGcArenas - i) * sizeof *GcArenas);
-
-        GcArenas[i].lo = lo;
-        GcArenas[i].hi = hi;
-        NGcArenas += 1;
-
+        xvI(GcArenas, *a, ArenaFind(a->base));
         TySpinLockUnlock(&GcArenaLock);
 }
 
@@ -231,36 +223,36 @@ ArenaForget(void const *base)
 
         usize i = ArenaFind(base);
 
-        if (i > 0 && GcArenas[i - 1].lo == base) {
-                memmove(GcArenas + i - 1, GcArenas + i, (NGcArenas - i) * sizeof *GcArenas);
-                NGcArenas -= 1;
+        if (i > 0 && v__(GcArenas, i - 1).base == base) {
+                vvXi(GcArenas, i - 1);
         }
 
         TySpinLockUnlock(&GcArenaLock);
 }
 
-void *
+Arena
 ArenaOf(void const *p)
 {
-        void *base = NULL;
+        Arena a = {0};
 
         TySpinLockLock(&GcArenaLock);
 
-        usize i = ArenaFind(p);
+        Arena const *hit = ArenaAt(p);
 
-        if (i > 0 && (char const *)p < GcArenas[i - 1].hi) {
-                base = (void *)GcArenas[i - 1].lo;
+#if defined(TY_SYSMALLOC)
+        if (hit == NULL && !LeakMode && ChunkIsLive(p)) {
+                char const *base = ((Chunk const *)((char const *)p - offsetof(Chunk, data)))->arena;
+                hit = (base == NULL) ? NULL : ArenaAt(base);
+        }
+#endif
+
+        if (hit != NULL) {
+                a = *hit;
         }
 
         TySpinLockUnlock(&GcArenaLock);
 
-#if defined(TY_SYSMALLOC)
-        if (base == NULL && !LeakMode && ChunkIsLive(p)) {
-                base = ((Chunk const *)((char const *)p - offsetof(Chunk, data)))->arena;
-        }
-#endif
-
-        return base;
+        return a;
 }
 
 Arena
@@ -278,9 +270,9 @@ NewArenaGC(Ty *ty, usize cap)
         A.gc = true;
         A.fmask = 0;
 
-        ArenaNote(A.base, A.end);
-
         memset(A.base, 0, RESERVED);
+
+        ArenaNote(&A);
 
         NOGC(A.base);
 
@@ -439,7 +431,7 @@ Allocate(Ty *ty, usize n)
 
         c->node       = 0;
         c->size       = n;
-        c->arena      = A.base;
+        c->arena      = A.gc ? A.base : NULL;
         c->next       = CHAIN(A.base);
         c->pprev      = &CHAIN(A.base);
         CHAIN(A.base) = c;
@@ -714,7 +706,7 @@ GetArenaAlloc(Ty *ty)
 static void
 ImmortalizeArena(Ty *ty, Arena *a)
 {
-        if (a == NULL || a->immortal) {
+        if (a == NULL || a->base == NULL || a->immortal) {
                 return;
         }
 
@@ -722,6 +714,15 @@ ImmortalizeArena(Ty *ty, Arena *a)
         GCForgetObject(ty, a->base);
 
         a->immortal = true;
+
+        TySpinLockLock(&GcArenaLock);
+
+        Arena *entry = ArenaAt(a->base);
+        if (entry != NULL) {
+                entry->immortal = true;
+        }
+
+        TySpinLockUnlock(&GcArenaLock);
 }
 
 void

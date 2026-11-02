@@ -72,7 +72,7 @@ pub class Stream : Iter[String] {
         stdio.fseek(__f, *args)
     }
 
-    nextLine() -> String | nil {
+    next-line() -> String | nil {
         if let $line = stdio.fgets(__f) {
             line
         } else if stdio.fseek(__f, 0, stdio.SEEK_SET) == -1 {
@@ -106,40 +106,40 @@ pub class Stream : Iter[String] {
         stdio.fwrite(__f, str(s))
     }
 
-    writeSigned(*args) {
-        stdio.writeSigned(__f, *args)
+    write-signed(*args) {
+        stdio.write-signed(__f, *args)
     }
 
-    writeUnsigned(*args) {
-        stdio.writeUnsigned(__f, *args)
+    write-unsigned(*args) {
+        stdio.write-unsigned(__f, *args)
     }
 
-    writeFloat(*args) {
-        stdio.writeFloat(__f, *args)
+    write-float(*args) {
+        stdio.write-float(__f, *args)
     }
 
-    writeDouble(*args) {
-        stdio.writeDouble(__f, *args)
+    write-double(*args) {
+        stdio.write-double(__f, *args)
     }
 
     putc(c: Int) {
         stdio.fputc(__f, c)
     }
 
-    nextFloat() -> Float {
-        stdio.readFloat(__f)
+    next-float() -> Float {
+        stdio.read-float(__f)
     }
 
-    nextDouble() -> Float {
-        stdio.readDouble(__f)
+    next-double() -> Float {
+        stdio.read-double(__f)
     }
 
-    nextUnsigned(*args) -> Int {
-        stdio.readUnsigned(__f, *args)
+    next-unsigned(*args) -> Int {
+        stdio.read-unsigned(__f, *args)
     }
 
-    nextSigned(*args) -> Int {
-        stdio.readUnsigned(__f, *args)
+    next-signed(*args) -> Int {
+        stdio.read-unsigned(__f, *args)
     }
 
     print(s = '') {
@@ -169,7 +169,7 @@ pub class Stream : Iter[String] {
     }
 
     __next__() {
-        Some.from(nextLine())
+        Some.from(next-line())
     }
 }
 

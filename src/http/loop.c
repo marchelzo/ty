@@ -1348,32 +1348,32 @@ read_config(Ty *ty, Config *cfg, Dict *d)
         }                                                                        \
 } while (0)
 /* ------------------------------------------------------------------------- */
-        I(max_conns,   "maxConnections");
-        I(max_head,    "maxHeaderSize");
-        I(max_headers, "maxHeaders");
-        I(max_body,    "maxBodySize");
-        I(max_reqs,    "maxRequestsPerConnection");
-        I(max_wbuf,    "maxWriteBuffer");
-        I(high,        "writeHighWater");
-        I(ws_max,      "wsMaxMessage");
-        I(ws_zmin,     "wsCompressMin");
-        I(h2_streams,  "h2MaxConcurrentStreams");
-        I(h2_window,   "h2InitialWindow");
-        I(h2_frame,    "h2MaxFrame");
-        T(t_header,    "headerTimeout");
-        T(t_request,   "requestTimeout");
-        T(t_idle,      "idleTimeout");
-        T(t_write,     "writeTimeout");
-        T(t_handshake, "handshakeTimeout");
-        T(t_linger,    "lingerTimeout");
-        T(t_shutdown,  "shutdownTimeout");
-        T(t_ws_ping,   "wsPingInterval");
-        T(t_ws_idle,   "wsIdleTimeout");
-        B(ws_z,        "wsCompression");
+        I(max_conns,   "max-connections");
+        I(max_head,    "max-header-size");
+        I(max_headers, "max-headers");
+        I(max_body,    "max-body-size");
+        I(max_reqs,    "max-requests-per-connection");
+        I(max_wbuf,    "max-write-buffer");
+        I(high,        "write-high-water");
+        I(ws_max,      "ws-max-message");
+        I(ws_zmin,     "ws-compress-min");
+        I(h2_streams,  "h2-max-concurrent-streams");
+        I(h2_window,   "h2-initial-window");
+        I(h2_frame,    "h2-max-frame");
+        T(t_header,    "header-timeout");
+        T(t_request,   "request-timeout");
+        T(t_idle,      "idle-timeout");
+        T(t_write,     "write-timeout");
+        T(t_handshake, "handshake-timeout");
+        T(t_linger,    "linger-timeout");
+        T(t_shutdown,  "shutdown-timeout");
+        T(t_ws_ping,   "ws-ping-interval");
+        T(t_ws_idle,   "ws-idle-timeout");
+        B(ws_z,        "ws-compression");
         B(h2,          "h2");
-        B(trust_rid,   "trustRequestId");
-        S(server,      "serverName");
-        S(ridh,        "requestIdHeader");
+        B(trust_rid,   "trust-request-id");
+        S(server,      "server-name");
+        S(ridh,        "request-id-header");
 /* ------------------------------------------------------------------------- */
 #undef S
 #undef B

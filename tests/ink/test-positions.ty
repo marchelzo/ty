@@ -59,7 +59,7 @@ pub fn padding-offsets-children() {
 
 class BdrApp < ink.Component {
     render() {
-        <ink.Box borderStyle="round" width=20>
+        <ink.Box border-style="round" width=20>
             <Probe />
         </ink.Box>
     }
@@ -72,7 +72,7 @@ pub fn border-offsets-children() {
 
 class MrgApp < ink.Component {
     render() {
-        <ink.Box marginX=4 marginY=2 width=20>
+        <ink.Box margin-x=4 margin-y=2 width=20>
             <Probe />
         </ink.Box>
     }
@@ -269,7 +269,7 @@ class DeepJustApp < ink.Component {
     render() {
         <ink.Box direction="column" justify="center" width=40 height=15>
             <ink.Box direction="row" justify="center" gap=4>
-                <ink.Box borderStyle="round" pad-x=1>
+                <ink.Box border-style="round" pad-x=1>
                     <Probe />
                 </ink.Box>
             </ink.Box>
@@ -374,7 +374,7 @@ class HitTarget < ink.Component {
 class HitBPJApp < ink.Component {
     render() {
         <ink.Box direction="column" justify="center" width=40 height=12
-                 borderStyle="round" pad-x=2 pad-y=1>
+                 border-style="round" pad-x=2 pad-y=1>
             <HitTarget />
         </ink.Box>
     }

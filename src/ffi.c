@@ -596,7 +596,7 @@ TY_BUILTIN_RAW(ffi_box)
         return p;
 }
 
-// ffi.newAuto[T](type: CType[T], count: Int = 1, init: ?IntoPtr[_] = nil) -> Ptr[T]
+// ffi.new-auto[T](type: CType[T], count: Int = 1, init: ?IntoPtr[_] = nil) -> Ptr[T]
 TY_BUILTIN_RAW(ffi_new_auto)
 {
         ASSERT_ARGC("ffi.new-auto()", 1, 2, 3);
@@ -616,7 +616,7 @@ TY_BUILTIN_RAW(ffi_new_auto)
         return TGCPTR(mem, t, mem);
 }
 
-// ffi.boxAuto[T](type: CType[T], val: ?T = nil) -> Ptr[T]
+// ffi.box-auto[T](type: CType[T], val: ?T = nil) -> Ptr[T]
 TY_BUILTIN_RAW(ffi_box_auto)
 {
         ASSERT_ARGC("ffi.box-auto()", 1, 2);
@@ -1176,7 +1176,7 @@ TY_BUILTIN_RAW(ffi_closure)
         return GCPTR(code, dtor);
 }
 
-// ffi.freeClosure(closure: ?Ptr[_]) -> nil
+// ffi.free-closure(closure: ?Ptr[_]) -> nil
 TY_BUILTIN_RAW(ffi_closure_free)
 {
         ASSERT_ARGC("ffi.free-closure()", 1);

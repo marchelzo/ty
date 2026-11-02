@@ -738,7 +738,7 @@ JIT_BUILTINS(JIT_TABLE)
 #endif
 #endif
 
-  { .module = "ty",         .name = "valueSize",                .value = INT(sizeof (Value))                      },
+  { .module = "ty",         .name = "value-size",                .value = INT(sizeof (Value))                      },
 
 
 

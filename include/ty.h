@@ -213,7 +213,6 @@ struct arena {
         char *base;
         char *beg;
         char *end;
-        Arena *next;
         bool gc;
         bool immortal;
         u32 fmask;

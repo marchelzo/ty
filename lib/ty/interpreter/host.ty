@@ -51,7 +51,7 @@ fn exchange(method: String, args: Any) -> Any {
     next-id += 1
     writer.write("{json.encode({type: 'call', id: next-id, method, args})}\n")
     writer.flush()
-    let $line = reader.nextLine() or throw RuntimeError('interpreter host exited')
+    let $line = reader.next-line() or throw RuntimeError('interpreter host exited')
     let reply = json.parse(Reply, line)
     if reply.id != next-id {
         throw RuntimeError('unexpected interpreter host reply')

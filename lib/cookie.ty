@@ -670,13 +670,13 @@ pub fn extract-cookies-from-browser(
             wal.copy(Path("{copy}-wal"))
         }
         with db = SQLite("{copy}") {
-            let meta-row: _ = db.fetchOne("SELECT value FROM meta WHERE key = 'version'", assoc=false)
+            let meta-row: _ = db.fetch-one("SELECT value FROM meta WHERE key = 'version'", assoc=false)
             let meta-version = meta-row == nil ? 0 : int(meta-row[0])
-            let columns: _ = db.fetchAll('PRAGMA table_info(cookies)', assoc=false)
+            let columns: _ = db.fetch-all('PRAGMA table_info(cookies)', assoc=false)
             let names = columns.map(row -> "{row[1]}")
             let secure = ('is_secure' in names) ? 'is_secure' : 'secure'
             let (filter-sql, parameters) = cookie-domain-query(domains)
-            let rows: _ = db.fetchAll(
+            let rows: _ = db.fetch-all(
                 "SELECT host_key, name, value, encrypted_value, path, expires_utc, {secure} AS is_secure FROM cookies{filter-sql}",
                 *parameters
             )

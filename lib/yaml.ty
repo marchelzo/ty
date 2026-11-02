@@ -611,7 +611,7 @@ fn do-emit(value, indent: Int = 2, width: Int = 80, flow: Bool = false, canonica
         chunks.push(c.str(buffer, sz))
         return 1
     }
-    defer c.freeClosure(write_handler)
+    defer c.free-closure(write_handler)
 
     yaml_emitter_set_output(em, write_handler, nil)
     yaml_emitter_set_encoding(em, YAML_UTF8_ENCODING)
@@ -662,7 +662,7 @@ fn do-emit-all(values: Array, indent: Int = 2, width: Int = 80, flow: Bool = fal
         chunks.push(c.str(buffer, sz))
         return 1
     }
-    defer c.freeClosure(write_handler)
+    defer c.free-closure(write_handler)
 
     yaml_emitter_set_output(em, write_handler, nil)
     yaml_emitter_set_encoding(em, YAML_UTF8_ENCODING)

@@ -1,7 +1,7 @@
 import os
 import path (Path)
 import ty
-import ty.test.core as core (XFail, Meta, Case, camel-name, kebab-name)
+import ty.test.core as core (XFail, Meta, Case)
 import ty.test.fixtures as fixtures
 
 pub use TestSite = {
@@ -132,7 +132,7 @@ fn site-error(site: TestSite, static?: Bool) -> ?String {
 use Binding = {args: Array[Any], kwargs: Dict[String, Any]}
 
 fn quoted(name: String) -> String {
-    "`{kebab-name(name)}`"
+    "`{name}`"
 }
 
 fn extra-params(site: TestSite) -> Array[String] {
@@ -166,13 +166,7 @@ fn keyed(
 fn bind-row(row: Any, site: TestSite, label: String) -> Binding | String {
     let n = #extra-params(site)
     match row-values(row) {
-        d: Dict => do {
-            let kws: Dict[String, Any] = %{}
-            for k, v in d {
-                kws[camel-name(str(k))] = v
-            }
-            keyed(kws, site, label)
-        },
+        d: Dict => keyed(%{str(k): v for k, v in d}, site, label),
         tp: Tuple => do {
             let ms = members(tp)
             if ms.keys().any?(\_ :: String) {

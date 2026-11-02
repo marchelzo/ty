@@ -20,8 +20,8 @@ pub fn content-size(data: String | Blob) -> Int {
     }
 }
 
-pub fn decompress(data: String | Blob, originalSize: Int = content-size(data)) -> Blob {
-    native.zstd-decompress(data, originalSize)
+pub fn decompress(data: String | Blob, original-size: Int = content-size(data)) -> Blob {
+    native.zstd-decompress(data, original-size)
 }
 
 fn open(encode: Bool, level: Int = 0) -> Ptr {

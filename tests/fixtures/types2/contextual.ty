@@ -45,7 +45,7 @@ fn keep-long(words: Array[String]) -> Array[String] {
 }
 
 fn drop-blank(lines: Array[String]) -> Array[String] {
-    lines.dropWhile!(/^\s*$/)
+    lines.drop-while!(/^\s*$/)
 }
 
 fn tails(words: Array[String]) -> Array[String] {

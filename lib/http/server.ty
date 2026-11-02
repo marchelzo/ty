@@ -1673,12 +1673,9 @@ pub class Server : Handler {
     }
 
     stop() {
-        let loops = do {
-            let ^_ = __lock.lock()
-            __stopping.store(1)
-            [*__loops]
-        }
-        for l in loops {
+        let ^_ = __lock.lock()
+        __stopping.store(1)
+        for l in __loops {
             l.stop()
         }
     }

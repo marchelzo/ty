@@ -3,7 +3,7 @@ import support.client (Workspace, Server, uri)
 let ws = Workspace()
 let server = Server(ws)
 
-onExit(fn () {
+on-exit(fn () {
     server.close()
     ws.remove()
 })

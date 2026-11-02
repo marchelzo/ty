@@ -7,17 +7,17 @@
 #include "xd.h"
 
 static char const *ViewMethods[] = {
-        "all?",      "any?",      "choice",    "compact",   "contains?",
-        "count",     "countBy",   "drop",      "dropWhile", "enumerate",
-        "filter",    "find",      "findr",     "flat",      "fold",
-        "foldr",     "group",     "groupBy",   "groupsOf",  "intersperse",
-        "join",      "map",       "max",       "maxBy",     "min",
-        "minBy",     "nub",       "partition", "remove",    "reverse",
-        "rotate",    "sample",    "scan",      "scanr",     "search",
-        "searchBy",  "searchr",   "searchrBy", "set",       "shuffle",
-        "slice",     "sortBy",    "sortOn",    "split",     "sum",
-        "take",      "takeWhile", "tally",     "tuple",     "uniq",
-        "window",    "zip",
+        "all?",        "any?",        "choice",      "compact",     "contains?",
+        "count",       "count-by",    "drop",        "drop-while",  "enumerate",
+        "filter",      "find",        "findr",       "flat",        "fold",
+        "foldr",       "group",       "group-by",    "groups-of",   "intersperse",
+        "join",        "map",         "max",         "max-by",      "min",
+        "min-by",      "nub",         "partition",   "remove",      "reverse",
+        "rotate",      "sample",      "scan",        "scanr",       "search",
+        "search-by",   "searchr",     "searchr-by",  "set",         "shuffle",
+        "slice",       "sort-by",     "sort-on",     "split",       "sum",
+        "take",        "take-while",  "tally",       "tuple",       "uniq",
+        "window",      "zip",
 };
 
 static vec(BuiltinMethod *) view_table;
@@ -317,19 +317,19 @@ heap_sort(Ty *ty, Value *self, int argc, Value *kwargs)
 
 DEFINE_METHOD_TABLE(
         heap,
-        { .name = "clear",   .func = heap_clear    },
-        { .name = "clone",   .func = heap_clone    },
-        { .name = "empty?",  .func = heap_empty    },
-        { .name = "len",     .func = heap_len      },
-        { .name = "peek",    .func = heap_peek     },
-        { .name = "pop",     .func = heap_pop      },
-        { .name = "push",    .func = heap_push_m   },
-        { .name = "pushPop", .func = heap_push_pop },
-        { .name = "replace", .func = heap_replace  },
-        { .name = "sort",    .func = heap_sort     },
-        { .name = "toArray", .func = heap_to_array },
-        { .name = "tryPeek", .func = heap_try_peek },
-        { .name = "tryPop",  .func = heap_try_pop  },
+        { .name = "clear",    .func = heap_clear    },
+        { .name = "clone",    .func = heap_clone    },
+        { .name = "empty?",   .func = heap_empty    },
+        { .name = "len",      .func = heap_len      },
+        { .name = "peek",     .func = heap_peek     },
+        { .name = "pop",      .func = heap_pop      },
+        { .name = "push",     .func = heap_push_m   },
+        { .name = "push-pop", .func = heap_push_pop },
+        { .name = "replace",  .func = heap_replace  },
+        { .name = "sort",     .func = heap_sort     },
+        { .name = "to-array", .func = heap_to_array },
+        { .name = "try-peek", .func = heap_try_peek },
+        { .name = "try-pop",  .func = heap_try_pop  },
 );
 
 DEFINE_METHOD_LOOKUP(heap);

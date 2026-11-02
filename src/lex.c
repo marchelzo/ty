@@ -473,7 +473,10 @@ lexword(Ty *ty)
 {
         isize n = 0;
 
-        while (idchar(C(n))) {
+        while (
+                idchar(C(n))
+             || ((n > 0) && (C(n) == '-') && idchar(C(n + 1)))
+        ) {
                 n += 1;
         }
 
@@ -481,7 +484,6 @@ lexword(Ty *ty)
                 (n > 0)
              && (C(0) != '$')
              && (C(0) != '`')
-             && !((C(n) == '-') && idchar(C(n + 1)))
              && !((C(n) == ':') && (C(n + 1) == ':'))
         ) {
                 if ((C(n) == '!') || (C(n) == '?')) {
@@ -529,11 +531,11 @@ lexword(Ty *ty)
                 }
 
                 for (;;) {
-                        if (idchar(C(0))) {
+                        if (
+                                idchar(C(0))
+                             || ((vN(word) > 0) && (C(0) == '-') && idchar(C(1)))
+                        ) {
                                 xvP(word, nextchar(ty));
-                        } else if (C(0) == '-' && idchar(C(1))) {
-                                nextchar(ty);
-                                xvP(word, xtoupper(nextchar(ty)));
                         } else {
                                 break;
                         }
@@ -629,13 +631,7 @@ lexname(Ty *ty)
 
                 special_ok &= contains(MethodNameChars, c);
 
-                if (
-                        (c >= 'a' && c <= 'z')
-                     && (vN(name) > 0)
-                     && (v_L(name) == '-')
-                ) {
-                        v_L(name) = c + ('A' - 'a');
-                } else if (c != '`') {
+                if (c != '`') {
                         xvP(name, c);
                 }
         }

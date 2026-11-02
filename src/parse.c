@@ -1445,7 +1445,7 @@ found_hint(Ty *ty)
                         continue;
                 }
 
-                char const *name = DashedName(ty, prev->identifier);
+                char const *name = prev->identifier;
                 usize n = strlen(name);
 
                 if (n < 2) {
@@ -2611,13 +2611,8 @@ syn_name(Ty *ty, char const *s, usize *n)
         usize i = 0;
 
         while (syn_idchar(s[i]) || (s[i] == '-' && syn_idchar(s[i + 1]) && i > 0)) {
-                if (s[i] == '-') {
-                        avP(name, toupper((unsigned char)s[i + 1]));
-                        i += 2;
-                } else {
-                        avP(name, s[i]);
-                        i += 1;
-                }
+                avP(name, s[i]);
+                i += 1;
         }
 
         if (s[i] == '?' || s[i] == '!') {

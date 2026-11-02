@@ -2,10 +2,10 @@ import os (..)
 
 let order = []
 
-onExit(-> order.push('a'))
+on-exit(-> order.push('a'))
 
-onExit(-> order.push('b'))
+on-exit(-> order.push('b'))
 
-onExit(-> order.push('c'))
+on-exit(-> order.push('c'))
 
-onExit(-> if order != ['a', 'b', 'c'] { exit(1) })
+on-exit(-> if order != ['a', 'b', 'c'] { exit(1) })

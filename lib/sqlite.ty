@@ -6,7 +6,7 @@ pub class SQLiteError < RuntimeError {
 
     init(code: Int, ctx: String = '') {
         self.code = code
-        let msg = ::errorMessage(code)
+        let msg = ::error-message(code)
         super((ctx == '') ? msg : "{ctx}: {msg}")
     }
 }
@@ -22,7 +22,7 @@ class SQLiteRowIter[a] : Iter[a] {
 
     __next__() {
         Some.from(
-            __stmt.nextRow(__assoc)
+            __stmt.next-row(__assoc)
         )
     }
 }
@@ -42,7 +42,7 @@ class SQLiteStatement[a] : Iterable[a] {
     exec() -> Int {
         if __p {
             __status = ::step(__p)
-            let detail = ::errorMessage(__db)
+            let detail = ::error-message(__db)
             ::finalize(__p)
             __p = nil
             if __status != SQLITE_DONE && __status != SQLITE_ROW {
@@ -65,7 +65,7 @@ class SQLiteStatement[a] : Iterable[a] {
     row(assoc=true) -> a | nil {
         if __p {
             if __status == SQLITE_ROW {
-                return assoc ? cast(fetchAssoc(__p)) : cast(fetch(__p))
+                return assoc ? cast(fetch-assoc(__p)) : cast(fetch(__p))
             } else {
                 return nil
             }
@@ -74,7 +74,7 @@ class SQLiteStatement[a] : Iterable[a] {
         }
     }
 
-    nextRow(assoc=true) -> a | nil {
+    next-row(assoc=true) -> a | nil {
         step()
         let row = row(assoc)
         if __status == SQLITE_DONE {
@@ -134,19 +134,19 @@ pub class SQLite {
 
     __drop__ = use close
 
-    fetchOne[a](*args, assoc=true) -> a | nil {
+    fetch-one[a](*args, assoc=true) -> a | nil {
         with q = query(*args) {
-            if let $row = q.nextRow(assoc=assoc) {
+            if let $row = q.next-row(assoc=assoc) {
                 cast(row)
             }
         }
     }
 
-    fetchAll[a](*args, assoc=true) -> [a] {
+    fetch-all[a](*args, assoc=true) -> [a] {
         let xs = []
 
         with q = query(*args) {
-            while let $row = q.nextRow(assoc=assoc) {
+            while let $row = q.next-row(assoc=assoc) {
                 xs.push(row)
             }
         }
@@ -187,15 +187,15 @@ pub class SQLite {
     }
 
     total-changes() -> Int {
-        ::totalChanges(__db)
+        ::total-changes(__db)
     }
 
     last-insert-rowid() -> Int {
-        ::lastInsertRowid(__db)
+        ::last-insert-rowid(__db)
     }
 
     error-message() -> String {
-        ::errorMessage(__db)
+        ::error-message(__db)
     }
 
     transaction(f: () -> _) {
@@ -211,7 +211,7 @@ pub class SQLite {
     }
 
     table?(name: String) -> Bool {
-        let row = fetchOne(
+        let row = fetch-one(
             'SELECT 1 FROM sqlite_master WHERE type = ? AND name = ?',
             'table', name
         )
@@ -219,7 +219,7 @@ pub class SQLite {
     }
 
     tables() -> Array[String] {
-        let rows: Array[Array[String]] = fetchAll(
+        let rows: Array[Array[String]] = fetch-all(
             "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
             assoc=false
         )
@@ -233,7 +233,7 @@ pub class SQLite {
     auto-pk-type -> String { 'INTEGER PRIMARY KEY AUTOINCREMENT' }
 
     existing-columns(table: String) {
-        let rows: _ = fetchAll(
+        let rows: _ = fetch-all(
             "PRAGMA table_info({table})",
             assoc=true
         )

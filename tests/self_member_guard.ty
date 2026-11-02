@@ -125,7 +125,7 @@ pub fn foreign-receiver-raises() {
 pub fn transplanted-private-writer-does-not-corrupt-neighbors() {
     let narrows = [Narrow(i) for i in ..64]
     let wide: _ = Wide
-    defineMethod(Narrow, 'smash', wide.__methods__['smash'])
+    define-method(Narrow, 'smash', wide.__methods__['smash'])
     let victim: _ = narrows[10]
     victim.smash()
     assert([it.a() for narrows[;20]] == [*..20])
@@ -149,7 +149,7 @@ pub fn define-method-keeps-existing-dispatch() {
     for ..100 {
         assert(c.run() == 'alpha beta 3')
     }
-    defineMethod(Counter, 'put', fn () { 'new' })
+    define-method(Counter, 'put', fn () { 'new' })
     for ..100 {
         assert(c.run() == 'alpha beta 3')
         assert(c.zz-beta() == 'beta')

@@ -1,4 +1,4 @@
-import chalk (Chalk, Text, chalk, strip, escape, trans, parse, hslToRgb, hsl-hex, hash-hsl)
+import chalk (Chalk, Text, chalk, strip, escape, trans, parse, hsl-to-rgb, hsl-hex, hash-hsl)
 
 let ESC = "\x1b"
 
@@ -669,21 +669,21 @@ pub fn test-render-newlines-preserved() {
 }
 
 pub fn test-hsl-to-rgb-black() {
-    let (r, g, b) = hslToRgb(0.0, 0.0, 0.0)
+    let (r, g, b) = hsl-to-rgb(0.0, 0.0, 0.0)
     assert(r == 0)
     assert(g == 0)
     assert(b == 0)
 }
 
 pub fn test-hsl-to-rgb-white() {
-    let (r, g, b) = hslToRgb(0.0, 0.0, 1.0)
+    let (r, g, b) = hsl-to-rgb(0.0, 0.0, 1.0)
     assert(r == 255)
     assert(g == 255)
     assert(b == 255)
 }
 
 pub fn test-hsl-to-rgb-red() {
-    let (r, g, b) = hslToRgb(0.0, 1.0, 0.5)
+    let (r, g, b) = hsl-to-rgb(0.0, 1.0, 0.5)
     assert(r == 255)
     assert(g == 0)
     assert(b == 0)

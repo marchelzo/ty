@@ -12526,7 +12526,6 @@ infer_member_type(
         }
 
         if (diagnose) {
-                char kebab[256];
                 char hint[300] = "";
                 usize n = strlen(name);
                 char alt[256];
@@ -12536,11 +12535,10 @@ infer_member_type(
                         memcpy(alt, name, n - 1);
                         alt[n - 1] = '\0';
                         if (t2_type_kind(checker->universe, infer_member_type(checker, object, alt, false, site, false)) != T2_TYPE_ERROR) {
-                                char const *k = KebabNameInto(kebab, sizeof kebab, alt);
                                 if (name[n - 1] == '!') {
-                                        ty_snprintf(hint, sizeof hint, "; to unwrap `%s`, write `(….%s)!`", k, k);
+                                        ty_snprintf(hint, sizeof hint, "; to unwrap `%s`, write `(….%s)!`", alt, alt);
                                 } else {
-                                        ty_snprintf(hint, sizeof hint, "; did you mean `%s`?", k);
+                                        ty_snprintf(hint, sizeof hint, "; did you mean `%s`?", alt);
                                 }
                         }
                 }
@@ -12548,7 +12546,7 @@ infer_member_type(
                 for (char const *s = suffixes; *s != '\0' && hint[0] == '\0' && n + 2 < sizeof alt; ++s) {
                         ty_snprintf(alt, sizeof alt, "%s%c", name, *s);
                         if (t2_type_kind(checker->universe, infer_member_type(checker, object, alt, false, site, false)) != T2_TYPE_ERROR) {
-                                ty_snprintf(hint, sizeof hint, "; did you mean `%s`?", KebabNameInto(kebab, sizeof kebab, alt));
+                                ty_snprintf(hint, sizeof hint, "; did you mean `%s`?", alt);
                         }
                 }
 
@@ -12560,7 +12558,7 @@ infer_member_type(
                         object,
                         T2_TYPE_INVALID,
                         "field `%s` does not exist on this type%s",
-                        KebabNameInto(kebab, sizeof kebab, name),
+                        name,
                         hint
                 );
         }

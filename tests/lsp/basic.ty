@@ -97,7 +97,7 @@ fn change-doc(uri: String, version: Int, src: String) {
     })
 }
 
-onExit(fn () { kill(tyd.pid, SIGTERM) })
+on-exit(fn () { kill(tyd.pid, SIGTERM) })
 
 // ── Sample Documents ────────────────────────────────────────────────
 

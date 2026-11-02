@@ -33,7 +33,7 @@ ERROR tests/delta.ty
     loading fixtures...
 
 ERROR tests/on_exit.ty
-  tests/on_exit.ty: error: process exited 1 after reporting 0 (onExit handler?)
+  tests/on_exit.ty: error: process exited 1 after reporting 0 (on-exit handler?)
   worker stderr:
     onExit: cleanup failed
 

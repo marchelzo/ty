@@ -18,7 +18,7 @@ pub fn sh-basic() {
 
 pub fn sh-combine-output() {
     if not __windows__ {
-        assert(sh('printf based 1>&2', combineOutput=true).stdout == 'based')
+        assert(sh('printf based 1>&2', combine-output=true).stdout == 'based')
     }
 }
 

@@ -90,7 +90,7 @@ pub fn test-browser-extraction-includes-wal() {
         }
 
         with db = SQLite(str(database)) {
-            db.fetchOne('PRAGMA journal_mode=WAL')
+            db.fetch-one('PRAGMA journal_mode=WAL')
             db.exec('PRAGMA wal_autocheckpoint=0')
             let future = chrome-us(time.time() + 1h)
             db.exec('INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?)',

@@ -752,7 +752,7 @@ pub class HttpConnection {
             c.free(__ctx)
             c.free(__settings)
             while __closures {
-                c.freeClosure(__closures.pop())
+                c.free-closure(__closures.pop())
             }
         }
         __ctx = cast(nil)
@@ -873,6 +873,6 @@ pub const HTTP_STATUSES = %[
     HTTP_STATUS_NETWORK_CONNECT_TIMEOUT
 ]
 
-pub fn statusName(code: Int) -> String {
+pub fn status-name(code: Int) -> String {
     (code in HTTP_STATUSES) ? c.as_str(llhttp_status_name(code)) : 'UNKNOWN'
 }

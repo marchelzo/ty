@@ -1686,8 +1686,8 @@ fn transport[T](callbacks: raw.GitCallbacks17, auth: ?Authentication, f: () -> T
         0
     }
 
-    defer c.freeClosure(credentials)
-    defer c.freeClosure(pushed)
+    defer c.free-closure(credentials)
+    defer c.free-closure(pushed)
     callbacks.credentials = credentials
     callbacks.push-update = pushed
 
@@ -2306,7 +2306,7 @@ pub class Repository < Handle {
             entries.push(Stash(n, Oid(oid-text(oid)), c.str(message)))
             0
         }
-        defer c.freeClosure(visit)
+        defer c.free-closure(visit)
         check(raw.git_stash_foreach(self.handle, visit, nil))
         entries
     }

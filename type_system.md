@@ -726,7 +726,7 @@ ThreadPool.submit declares a relation between the pool's function F, an Args pac
 
 ### SQLite and output-only generics
 
-fetchOne[a], fetchAll[a], and similar query APIs let the caller choose an output type not derivable from runtime schema. This is effectively a hidden unchecked cast. It is convenient, but it should be explicit:
+fetch-one[a], fetch-all[a], and similar query APIs let the caller choose an output type not derivable from runtime schema. This is effectively a hidden unchecked cast. It is convenient, but it should be explicit:
 
 - return Dict[String, Dynamic] or row values;
 - accept a decoder function;

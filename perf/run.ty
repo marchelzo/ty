@@ -52,7 +52,7 @@ clap! RunOptions v1 {
     compare: Bool, short: 'c'
 
     /// Don't save the result cache or historical record
-    noSave: Bool, short: 'S'
+    no-save: Bool, short: 'S'
 
     /// Attach a note to this historical run
     note: String, short: None
@@ -67,7 +67,7 @@ clap! RunOptions v1 {
     cpu: Int, short: None, check: 0..65536
 
     /// Don't pin benchmark processes or raise their scheduling priority
-    noPin: Bool, short: 'P'
+    no-pin: Bool, short: 'P'
 }
 
 /** Race two builds against each other, alternating runs so drift hits both equally. */
@@ -97,7 +97,7 @@ clap! AbOptions v1 {
     cpu: Int, short: None, check: 0..65536
 
     /// Don't pin benchmark processes or raise their scheduling priority
-    noPin: Bool, short: 'P'
+    no-pin: Bool, short: 'P'
 }
 
 /** Browse available benchmarks and their tags. */
@@ -121,7 +121,7 @@ clap! HistoryOptions v1 {
 /** View one run and all of its benchmark results. */
 clap! ShowOptions v1 {
     /// Run ID (default: latest)
-    runId: Int, pos: true
+    run-id: Int, pos: true
 
     /// Verbose output (include the list of dirty files and the binary's build options)
     verbose: Bool
@@ -133,7 +133,7 @@ clap! ShowOptions v1 {
 /** Compare one run with the best recorded times or another run. */
 clap! CompareOptions v1 {
     /// Run ID (default: latest)
-    runId: Int, pos: true
+    run-id: Int, pos: true
 
     /// Other run ID (default: best time from any other run)
     against: Int, pos: true
@@ -157,7 +157,7 @@ clap! TrendOptions v1 {
 /** Exit nonzero when a run is slower than the best recorded times or has anomalies. */
 clap! CheckOptions v1 {
     /// Run ID (default: latest)
-    runId: Int, pos: true
+    run-id: Int, pos: true
 
     /// Regression threshold as a percentage
     threshold: Float, short: 't', default: 5.0, check: 0..100
@@ -166,7 +166,7 @@ clap! CheckOptions v1 {
 /** Mark a run as eligible or excluded. */
 clap! StatusOptions v1 {
     /// Run ID
-    runId: Int, pos: true, required: true
+    run-id: Int, pos: true, required: true
 
     /// auto, eligible, or excluded
     status: String, pos: true, required: true
@@ -293,7 +293,7 @@ fn run-suite(opts: RunOptions, database: String) {
     }
 
     unsetenv(SCHED_ENV)
-    let settings = opts.noPin ? [] : elevate(opts.cpu)
+    let settings = opts.no-pin ? [] : elevate(opts.cpu)
 
     let mode = ty.jit ? 'jit' : 'interpreter'
     print(chalk"[bold bright cyan]Ty performance suite[/]  {mode-label(mode)}")
@@ -335,7 +335,7 @@ fn run-suite(opts: RunOptions, database: String) {
         "{metric-label(name, nil in xs ? nil : xs.sum(0.0))} {name}"
     })
     print(chalk"[bold]Total:[/] {duration-label(results.map(\_.med).sum(0.0))} wall  {totals.join('  ')}")
-    if opts.noSave { return }
+    if opts.no-save { return }
 
     let run-id = record-run(
         database, results, mode, opts.warmup, opts.rounds, opts.filter,
@@ -354,7 +354,7 @@ fn ab-in(scratch: Path, opts: AbOptions, database: String, running: [Benchmark])
         return false
     }
     unsetenv(SCHED_ENV)
-    let settings = opts.noPin ? [] : elevate(opts.cpu)
+    let settings = opts.no-pin ? [] : elevate(opts.cpu)
     ab(a, b, running, opts.pairs, opts.warmup, opts.rounds, opts.target, settings)
     true
 }
@@ -395,11 +395,11 @@ fn main() {
             opts.database, history.limit, !history.eligible, history.filter
         ),
         show: ShowOptions => print-run(
-            opts.database, required-run-id(opts.database, show.runId), show.verbose,
+            opts.database, required-run-id(opts.database, show.run-id), show.verbose,
             selected-metrics(show.metric)
         ),
         compare: CompareOptions => compare-runs(
-            opts.database, required-run-id(opts.database, compare.runId), compare.against,
+            opts.database, required-run-id(opts.database, compare.run-id), compare.against,
             selected-metrics(compare.metric)
         ),
         trend: TrendOptions => print-trend(
@@ -407,13 +407,13 @@ fn main() {
         ),
         check: CheckOptions => {
             let ok = check-run(
-                opts.database, required-run-id(opts.database, check.runId),
+                opts.database, required-run-id(opts.database, check.run-id),
                 check.threshold / 100.0
             )
             if !ok { os.exit(1) }
         },
         status: StatusOptions => set-status(
-            opts.database, status.runId, status.status, status.reason
+            opts.database, status.run-id, status.status, status.reason
         ),
         goats: GoatsOptions => print-goats(opts.database, goats.filter),
         _ => nil

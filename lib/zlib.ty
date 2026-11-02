@@ -32,14 +32,14 @@ pub fn compress(s: String | Blob, level: Int = -1) -> Blob {
     native.zlib-compress(s, level)
 }
 
-/// Decompresses zlib-format data; nil when the output would exceed `maxSize`.
-pub fn uncompress(s: String | Blob, maxSize: Int | nil = nil) -> Blob | nil {
-    inflate(s, 'deflate', maxSize)
+/// Decompresses zlib-format data; nil when the output would exceed `max-size`.
+pub fn uncompress(s: String | Blob, max-size: Int | nil = nil) -> Blob | nil {
+    inflate(s, 'deflate', max-size)
 }
 
-/// Decompresses zlib or gzip data (detected from the header); `maxSize`
+/// Decompresses zlib or gzip data (detected from the header); `max-size`
 /// bounds the output as for `uncompress`.
-pub fn uncompress2(s: String | Blob, maxSize: Int | nil = nil) -> Blob | nil {
+pub fn uncompress2(s: String | Blob, max-size: Int | nil = nil) -> Blob | nil {
     inflate(s, 'zlib-auto', nil)
 }
 

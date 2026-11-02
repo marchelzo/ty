@@ -4,12 +4,12 @@ import ty.token (next, peek)
 import ty.parse (expr)
 
 const BASIC_READER = %{
-    's': 'readString',   'o': 'readObjectPath',
-    'b': 'readBool',     'i': 'readI32',
-    'u': 'readU32',      'x': 'readI64',
-    't': 'readU64',      'n': 'readI16',
-    'q': 'readU16',      'y': 'readByte',
-    'd': 'readDouble',   'v': 'readVariant',
+    's': 'read-string',  'o': 'read-object-path',
+    'b': 'read-bool',    'i': 'read-i32',
+    'u': 'read-u32',     'x': 'read-i64',
+    't': 'read-u64',     'n': 'read-i16',
+    'q': 'read-u16',     'y': 'read-byte',
+    'd': 'read-double',  'v': 'read-variant',
 }
 
 const BASIC_TYPE = %{
@@ -113,7 +113,7 @@ fn _sig-read(sig: String, msg: _, i: Int = 0) {
         let (_, j) = _sig-type(sig, i + 2)
         let (_, k) = _sig-type(sig, j)
         return (_msg-call(
-            msg, 'readDict',
+            msg, 'read-dict',
             ty.String(sig[i + 2]),
             ty.String(sig[j;k])
         ), k + 1)
@@ -156,7 +156,7 @@ fn _sig-read(sig: String, msg: _, i: Int = 0) {
     if ch == 'a' {
         let (_, j) = _sig-type(sig, i + 1)
         return (_msg-call(
-            msg, 'readArray',
+            msg, 'read-array',
             ty.String(sig[i + 1;j])
         ), j)
     }
@@ -253,17 +253,11 @@ fn _parse-introspect(xml: String, filter: String | nil) {
     ifaces
 }
 
-fn camel(s: String) -> String {
-    let parts = s.scan(
-        /[A-Z][a-z]+|[A-Z]+(?=[A-Z][a-z])|[A-Z]+$|^[a-z]+/
-    )
-    if #parts == 0 { return s.lower() }
-    parts[0] = parts[0].lower()
-    for i in 1..#parts {
-        parts[i] = parts[i][0].upper()
-                  + parts[i][1;].lower()
+fn kebab(s: String) -> String {
+    match s.scan(/[A-Z][a-z]+|[A-Z]+(?=[A-Z][a-z])|[A-Z]+$|^[a-z]+/) {
+        [] => s.lower(),
+        ps => ps.map(&lower).join('-')
     }
-    parts.join()
 }
 
 fn _gen-prop-getter(
@@ -275,13 +269,13 @@ fn _gen-prop-getter(
 
     if p.sig in BASIC_READER {
         return ty.Func(
-            name: camel(p.name),
+            name: kebab(p.name),
             params: [], rt: rt,
             body: ty.Call(
                 func: ty.MemberAccess(
                     ty.MethodCall(
                         object: ty.Id(name: '__bus'),
-                        method: 'getProperty',
+                        method: 'get-property',
                         args: [
                             ty.Arg(arg: ty.String(dest)),
                             ty.Arg(arg: ty.String(path)),
@@ -308,7 +302,7 @@ fn _gen-prop-getter(
     let (read-expr, _) = _sig-read(p.sig, get-msg)
 
     ty.Func(
-        name: camel(p.name), params: [],
+        name: kebab(p.name), params: [],
         rt: rt, body: read-expr
     )
 }
@@ -324,7 +318,7 @@ fn _gen-prop-setter(
     let $sc = ty.String(p.sig)
 
     ty.Func(
-        name: "set{p.name}",
+        name: "set-{kebab(p.name)}",
         params: [ty.Param(
             name: 'val', constraint: ty.Any
         )],
@@ -347,9 +341,9 @@ fn _gen-method(
     for a in m.in-args {
         let (arg-type, _) = _sig-type(a.sig)
         fn-params.push(ty.Param(
-            name: camel(a.name), constraint: arg-type
+            name: kebab(a.name), constraint: arg-type
         ))
-        call-args.push(ty.Id(name: camel(a.name)))
+        call-args.push(ty.Id(name: kebab(a.name)))
     }
 
     let bus-call = ty.MethodCall(
@@ -369,7 +363,7 @@ fn _gen-method(
 
     if #out == 0 {
         return ty.Func(
-            name: camel(m.name),
+            name: kebab(m.name),
             params: fn-params,
             body: bus-call
         )
@@ -379,7 +373,7 @@ fn _gen-method(
 
     if consumed == #out && out in BASIC_READER {
         return ty.Func(
-            name: camel(m.name),
+            name: kebab(m.name),
             params: fn-params, rt: rt,
             body: ty.Call(
                 func: ty.MemberAccess(
@@ -393,7 +387,7 @@ fn _gen-method(
     if consumed == #out {
         let (read-expr, _) = _sig-read(out, bus-call)
         return ty.Func(
-            name: camel(m.name),
+            name: kebab(m.name),
             params: fn-params,
             rt: rt, body: read-expr
         )
@@ -401,7 +395,7 @@ fn _gen-method(
 
     let types = []
     let reads = []
-    let names = m.out-args.map(\camel(_.name))
+    let names = m.out-args.map(\kebab(_.name))
     let m-id = ty.Id(name: '__msg')
     let j = 0
     while j < #out {
@@ -438,7 +432,7 @@ fn _gen-method(
     } $$]
 
     ty.Func(
-        name: camel(m.name),
+        name: kebab(m.name),
         params: fn-params,
         rt: multi-rt, body: body
     )
@@ -466,7 +460,7 @@ fn _gen-signal(
 
     let cb-type = ty.Any
 
-    let names = sig.args.map(\camel(_.name))
+    let names = sig.args.map(\kebab(_.name))
 
     let read-and-call = if #reads == 0 {
         $$[ cb() $$]
@@ -488,7 +482,7 @@ fn _gen-signal(
     let $sig-name  = ty.String(sig.name)
 
     ty.Func(
-        name: "on{sig.name}",
+        name: "on-{kebab(sig.name)}",
         params: [ty.Param(
             name: 'cb', constraint: cb-type
         )],

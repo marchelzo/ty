@@ -53,7 +53,7 @@ inline static Arena
 void *
 GetArenaAlloc(Ty *ty);
 
-void *
+Arena
 ArenaOf(void const *p);
 
 void

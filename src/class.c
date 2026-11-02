@@ -976,6 +976,7 @@ FindMethodImmediate(ExprVec const *ms, char const *name)
                 } else if (
                         (v__(*ms, i)->fn->name[0] == '_')
                      && ((dollar = strchr(name, '$')) != NULL)
+                     && (strlen(v__(*ms, i)->fn->name + 1) == dollar - name)
                      && (memcmp(name, v__(*ms, i)->fn->name + 1, dollar - name) == 0)
                 ) {
                         return v__(*ms, i);

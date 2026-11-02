@@ -3407,9 +3407,9 @@ let default-lock = Mutex()
 let default-client: Client | nil = nil
 
 const CLIENT_OPTIONS = %[
-    'baseUrl', 'verify', 'cert', 'http1', 'http2', 'proxy', 'trustEnv', 'limits',
-    'retries', 'uds', 'localAddress', 'transport', 'mounts', 'eventHooks',
-    'userAgent', 'decode', 'maxResponseSize', 'raiseForStatus', 'trace', 'retry'
+    'base-url', 'verify', 'cert', 'http1', 'http2', 'proxy', 'trust-env', 'limits',
+    'retries', 'uds', 'local-address', 'transport', 'mounts', 'event-hooks',
+    'user-agent', 'decode', 'max-response-size', 'raise-for-status', 'trace', 'retry'
 ]
 
 fn shared() -> Client {

@@ -348,25 +348,25 @@ fn apply-look(n: Node, cls: String) {
     apply-look-dict(n, _looks.classes(cls))
 }
 
-const LOOK_PROPS: Array[(String, String, String)] = [
-    ('width',      'width',     'width'),
-    ('height',     'height',    'height'),
-    ('min-width',  'minWidth',  'minw'),
-    ('max-width',  'maxWidth',  'maxw'),
-    ('min-height', 'minHeight', 'minh'),
-    ('max-height', 'maxHeight', 'maxh'),
-    ('flex',       'flex',      'flex'),
-    ('shrink',     'shrink',    'shrink'),
-    ('basis',      'basis',     'basis'),
-    ('align-self', 'alignSelf', 'self-align'),
-    ('gap',        'gap',       'gap'),
-    ('row-gap',    'rowGap',    'rgap'),
-    ('column-gap', 'columnGap', 'cgap'),
-    ('direction',  'direction', 'direction'),
-    ('align',      'align',     'align'),
-    ('justify',    'justify',   'justify'),
-    ('overflow',   'overflow',  'overflow'),
-    ('bg',         'bg',        'bg')
+const LOOK_PROPS: Array[(String, String)] = [
+    ('width',      'width'),
+    ('height',     'height'),
+    ('min-width',  'minw'),
+    ('max-width',  'maxw'),
+    ('min-height', 'minh'),
+    ('max-height', 'maxh'),
+    ('flex',       'flex'),
+    ('shrink',     'shrink'),
+    ('basis',      'basis'),
+    ('align-self', 'self-align'),
+    ('gap',        'gap'),
+    ('row-gap',    'rgap'),
+    ('column-gap', 'cgap'),
+    ('direction',  'direction'),
+    ('align',      'align'),
+    ('justify',    'justify'),
+    ('overflow',   'overflow'),
+    ('bg',         'bg')
 ]
 
 fn percent(v: _) -> Int | nil {
@@ -391,38 +391,38 @@ fn resolve-pcts(n: Node, w: Int, h: Int, main: Int = w) {
 }
 
 const NODE_KEYS: Set[String] = %[
-    'direction', 'gap', 'rowGap', 'columnGap', 'flex', 'shrink', 'basis', 'alignSelf',
-    'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'flexWrap',
-    'display', 'visibility', 'overflow', 'bg', 'borderStyle', 'borderColor', 'borderLeft',
+    'direction', 'gap', 'row-gap', 'column-gap', 'flex', 'shrink', 'basis', 'align-self',
+    'width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'flex-wrap',
+    'display', 'visibility', 'overflow', 'bg', 'border-style', 'border-color', 'border-left',
     'focusable', 'justify', 'style', 'align',
-    'textOverflow', 'maxLines', 'textAlign', 'lineFill', 'overflowNote',
-    'padding', 'padX', 'paddingX', 'padY', 'paddingY', 'padTop', 'padBottom', 'padLeft', 'padRight',
-    'margin', 'marginX', 'marginY', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight'
+    'text-overflow', 'max-lines', 'text-align', 'line-fill', 'overflow-note',
+    'padding', 'pad-x', 'padding-x', 'pad-y', 'padding-y', 'pad-top', 'pad-bottom', 'pad-left', 'pad-right',
+    'margin', 'margin-x', 'margin-y', 'margin-top', 'margin-bottom', 'margin-left', 'margin-right'
 ]
 
-const RICH_KEYS: Set[String] = %['textOverflow', 'maxLines', 'textAlign', 'lineFill', 'overflowNote']
+const RICH_KEYS: Set[String] = %['text-overflow', 'max-lines', 'text-align', 'line-fill', 'overflow-note']
 
 const PCT_FIELDS: Dict[String, String] = %{
-    'width':     'width',
-    'height':    'height',
-    'minWidth':  'minw',
-    'maxWidth':  'maxw',
-    'minHeight': 'minh',
-    'maxHeight': 'maxh',
-    'basis':     'basis'
+    'width':      'width',
+    'height':     'height',
+    'min-width':  'minw',
+    'max-width':  'maxw',
+    'min-height': 'minh',
+    'max-height': 'maxh',
+    'basis':      'basis'
 }
 
-const LOOK_TEXT_PROPS: Array[(String, String)] = [
-    ('content-visibility', 'contentVisibility'),
-    ('scroll-anchor', 'scrollAnchor'),
-    ('overflow-note', 'overflowNote'),
-    ('line-fill',     'lineFill'),
-    ('overflow-note-color', 'overflowNoteColor'),
-    ('scroll-snap',   'scrollSnap'),
-    ('wrap',          'wrap'),
-    ('max-lines',     'maxLines'),
-    ('text-overflow', 'textOverflow'),
-    ('text-align',    'textAlign')
+const LOOK_TEXT_PROPS: Array[String] = [
+    'content-visibility',
+    'scroll-anchor',
+    'overflow-note',
+    'line-fill',
+    'overflow-note-color',
+    'scroll-snap',
+    'wrap',
+    'max-lines',
+    'text-overflow',
+    'text-align'
 ]
 
 const ITEM_KEYS: Set[String] = %[
@@ -473,32 +473,32 @@ class LookOps {
                 }
             }
         }
-        for (lk, pk, field) in LOOK_PROPS {
-            if let $v = d[lk] {
+        for (k, field) in LOOK_PROPS {
+            if let $v = d[k] {
                 if let $p = percent(v) {
-                    pcts.push((pk, field, p))
+                    pcts.push((k, field, p))
                 } else {
-                    fields.push((pk, field, v))
+                    fields.push((k, field, v))
                 }
             }
         }
-        for (lk, pk) in LOOK_TEXT_PROPS {
-            if let $v = d[lk] {
-                texts.push((pk, v))
+        for k in LOOK_TEXT_PROPS {
+            if let $v = d[k] {
+                texts.push((k, v))
             }
         }
     }
 }
 
 const SIDES: Array[(String, Array[String], Array[String])] = [
-    ('pt', ['padTop', 'padY', 'paddingY', 'padding'], ['pad-top', 'pad-y', 'padding']),
-    ('pb', ['padBottom', 'padY', 'paddingY', 'padding'], ['pad-bottom', 'pad-y', 'padding']),
-    ('pl', ['padLeft', 'padX', 'paddingX', 'padding'], ['pad-left', 'pad-x', 'padding']),
-    ('pr', ['padRight', 'padX', 'paddingX', 'padding'], ['pad-right', 'pad-x', 'padding']),
-    ('mt', ['marginTop', 'marginY', 'margin'], ['margin-top', 'margin-y', 'margin']),
-    ('mb', ['marginBottom', 'marginY', 'margin'], ['margin-bottom', 'margin-y', 'margin']),
-    ('ml', ['marginLeft', 'marginX', 'margin'], ['margin-left', 'margin-x', 'margin']),
-    ('mr', ['marginRight', 'marginX', 'margin'], ['margin-right', 'margin-x', 'margin'])
+    ('pt', ['pad-top', 'pad-y', 'padding-y', 'padding'], ['pad-top', 'pad-y', 'padding']),
+    ('pb', ['pad-bottom', 'pad-y', 'padding-y', 'padding'], ['pad-bottom', 'pad-y', 'padding']),
+    ('pl', ['pad-left', 'pad-x', 'padding-x', 'padding'], ['pad-left', 'pad-x', 'padding']),
+    ('pr', ['pad-right', 'pad-x', 'padding-x', 'padding'], ['pad-right', 'pad-x', 'padding']),
+    ('mt', ['margin-top', 'margin-y', 'margin'], ['margin-top', 'margin-y', 'margin']),
+    ('mb', ['margin-bottom', 'margin-y', 'margin'], ['margin-bottom', 'margin-y', 'margin']),
+    ('ml', ['margin-left', 'margin-x', 'margin'], ['margin-left', 'margin-x', 'margin']),
+    ('mr', ['margin-right', 'margin-x', 'margin'], ['margin-right', 'margin-x', 'margin'])
 ]
 
 fn set-any?(props: Dict[String, _], keys: Array[String]) -> Bool {
@@ -520,13 +520,13 @@ fn ops-of(d: Dict[String, _]) -> LookOps {
 fn apply-look-dict(n: Node, d: Dict[String, _]) {
     let o     = ops-of(d)
     let props = n.props
-    if let $b = o.border and props['borderStyle'] == nil {
+    if let $b = o.border and props['border-style'] == nil {
         n.bstyle = (b == 'none') ? nil : resolve-border(b)
     }
-    if let $bc = o.bcolor and props['borderColor'] == nil {
+    if let $bc = o.bcolor and props['border-color'] == nil {
         n.bcolor = bc
     }
-    if let $bl = o.rail and props['borderLeft'] == nil {
+    if let $bl = o.rail and props['border-left'] == nil {
         n.rail = bl
     }
     for (field, ps, v) in o.sides {
@@ -547,7 +547,7 @@ fn apply-look-dict(n: Node, d: Dict[String, _]) {
     if let $vis = o.vis and props['visibility'] == nil {
         n.invisible? = vis == 'hidden'
     }
-    if let $fw = o.fwrap and props['flexWrap'] == nil {
+    if let $fw = o.fwrap and props['flex-wrap'] == nil {
         n.fwrap? = fw == 'wrap'
     }
     if let $dp = o.display and props['display'] == nil {
@@ -860,31 +860,31 @@ pub class Node {
             match k {
                 'direction' => direction = v ?? 'column',
                 'gap'       => gap = int(v ?? 0),
-                'rowGap'    => rgap = v,
-                'columnGap' => cgap = v,
+                'row-gap'    => rgap = v,
+                'column-gap' => cgap = v,
                 'flex'      => flex = v,
                 'shrink'    => shrink = v,
                 'basis'     => basis = __size('basis', v),
-                'alignSelf' => self-align = v,
+                'align-self' => self-align = v,
                 'width'     => width = __size('width', v),
                 'height'    => height = __size('height', v),
-                'minWidth'  => minw = __size('minw', v),
-                'maxWidth'  => maxw = __size('maxw', v),
-                'minHeight' => minh = __size('minh', v),
-                'maxHeight' => maxh = __size('maxh', v),
-                'flexWrap'  => fwrap? = v == 'wrap',
+                'min-width'  => minw = __size('minw', v),
+                'max-width'  => maxw = __size('maxw', v),
+                'min-height' => minh = __size('minh', v),
+                'max-height' => maxh = __size('maxh', v),
+                'flex-wrap'  => fwrap? = v == 'wrap',
                 'display'     => do {
                     hidden?   = v == 'none'
                     table?    = v == 'table'
                     columns?  = v == 'columns'
                 },
                 'visibility'  => invisible? = v == 'hidden',
-                'textOverflow' or 'maxLines' or 'textAlign' or 'lineFill' or 'overflowNote' => rich? = true,
+                'text-overflow' or 'max-lines' or 'text-align' or 'line-fill' or 'overflow-note' => rich? = true,
                 'overflow'    => overflow = v ?? 'hidden',
                 'bg'          => bg = v,
-                'borderStyle' => bstyle = resolve-border(v),
-                'borderColor' => bcolor = v,
-                'borderLeft'  => rail = v,
+                'border-style' => bstyle = resolve-border(v),
+                'border-color' => bcolor = v,
+                'border-left'  => rail = v,
                 'focusable'   => focusable? = v ?? false,
                 'justify'     => justify = v ?? 'start',
                 'style'       => style = v,
@@ -894,10 +894,10 @@ pub class Node {
                     'stretch'                    => 'stretch',
                     _                            => 'start'
                 },
-                'padding' or 'padX' or 'paddingX' or 'padY' or 'paddingY'
-                or 'padTop' or 'padBottom' or 'padLeft' or 'padRight'
-                or 'margin' or 'marginX' or 'marginY'
-                or 'marginTop' or 'marginBottom' or 'marginLeft' or 'marginRight' => do {
+                'padding' or 'pad-x' or 'padding-x' or 'pad-y' or 'padding-y'
+                or 'pad-top' or 'pad-bottom' or 'pad-left' or 'pad-right'
+                or 'margin' or 'margin-x' or 'margin-y'
+                or 'margin-top' or 'margin-bottom' or 'margin-left' or 'margin-right' => do {
                     sides ?= %{}
                     sides[k] = v
                 },
@@ -908,18 +908,18 @@ pub class Node {
             let sd = sides
             let p  = sd['padding'] ?? 0
             let m  = sd['margin'] ?? 0
-            let px = sd['padX'] ?? sd['paddingX'] ?? p
-            let py = sd['padY'] ?? sd['paddingY'] ?? p
-            let mx = sd['marginX'] ?? m
-            let my = sd['marginY'] ?? m
-            pt = int(sd['padTop'] ?? py)
-            pb = int(sd['padBottom'] ?? py)
-            pl = int(sd['padLeft'] ?? px)
-            pr = int(sd['padRight'] ?? px)
-            mt = int(sd['marginTop'] ?? my)
-            mb = int(sd['marginBottom'] ?? my)
-            ml = int(sd['marginLeft'] ?? mx)
-            mr = int(sd['marginRight'] ?? mx)
+            let px = sd['pad-x'] ?? sd['padding-x'] ?? p
+            let py = sd['pad-y'] ?? sd['padding-y'] ?? p
+            let mx = sd['margin-x'] ?? m
+            let my = sd['margin-y'] ?? m
+            pt = int(sd['pad-top'] ?? py)
+            pb = int(sd['pad-bottom'] ?? py)
+            pl = int(sd['pad-left'] ?? px)
+            pr = int(sd['pad-right'] ?? px)
+            mt = int(sd['margin-top'] ?? my)
+            mb = int(sd['margin-bottom'] ?? my)
+            ml = int(sd['margin-left'] ?? mx)
+            mr = int(sd['margin-right'] ?? mx)
         }
     }
 
@@ -1142,8 +1142,8 @@ pub fn Box(*children, %props) -> Node {
     let box-props = props
     if props['selected'] ?? false {
         box-props = %{**props,
-            'bg': props['selectionBg'] ?? 'selection',
-            '_forceFg': props['selectionColor'] ?? 'selection-text'
+            'bg': props['selection-bg'] ?? 'selection',
+            '_force-fg': props['selection-color'] ?? 'selection-text'
         }
     }
     Node(NodeBox, box-props, strip-ws-children(children))
@@ -3245,12 +3245,12 @@ fn layout-text(
     let props  = node.props
     let sx     = node.ml + node.mr + node.pl + node.pr
     let room   = max((node.width ?? min(max-w, node.maxw ?? INF)) - sx, 0)
-    let over   = props['textOverflow']
+    let over   = props['text-overflow']
     let tail   = (over == 'ellipsis' || over == 'ellipsis-start') ? '…' : nil
     let lines  = (over == 'ellipsis-start')
         ? start-ellipsis(styled-lines(rendered), room)
         : fit-text(styled-lines(rendered), room, props['wrap'], tail)
-    if let $n = props['maxLines'] and #lines > n {
+    if let $n = props['max-lines'] and #lines > n {
         let hidden = #lines - max(n, 0)
         lines = lines[;max(n, 0)]
         if let $note = overflow-note(props, hidden, room) {
@@ -3264,8 +3264,8 @@ fn layout-text(
     if let $w = node.width {
         width = max(w - sx, 0)
     }
-    let ta     = props['textAlign'] ?? 'start'
-    let plain? = ta == 'start' && node.pl == 0 && node.pr == 0 && node.pt == 0 && node.pb == 0 && props['lineFill'] == nil && pen-of(spec) == ''
+    let ta     = props['text-align'] ?? 'start'
+    let plain? = ta == 'start' && node.pl == 0 && node.pr == 0 && node.pt == 0 && node.pb == 0 && props['line-fill'] == nil && pen-of(spec) == ''
     let fill   = plain? ? plain-fill : filler(spec)
     let padded = plain? ? fit-all(lines, widths, width) : pad-lines(lines, width, ta, node, fill)
     let iw    = width + node.pl + node.pr
@@ -3284,10 +3284,10 @@ fn layout-text(
 }
 
 fn overflow-note(props: Dict[String, _], hidden: Int, room: Int) -> String | nil {
-    let $t = props['overflowNote'] or return nil
+    let $t = props['overflow-note'] or return nil
     let text = t.replace('{n}', "{hidden}")
     let fit  = (text.width() > room) ? clip-line(text, room) : text
-    let $c = props['overflowNoteColor'] or return fit
+    let $c = props['overflow-note-color'] or return fit
     str(chalk.render("[{c}]{chalk-escape(fit)}[/]"))
 }
 
@@ -3362,7 +3362,7 @@ fn start-ellipsis(lines: Array[String], room: Int) -> Array[String] {
 }
 
 fn pad-lines(lines: Array[String], width: Int, ta: String, node: Node, fill: (Int) -> String) -> Array[String] {
-    let bg? = node.props['lineFill'] == 'bg'
+    let bg? = node.props['line-fill'] == 'bg'
     let pl  = node.pl
     let pr  = node.pr
     lines.map(l -> do {
@@ -3804,7 +3804,7 @@ fn finish-box(
         w += r.width()
     }
 
-    if let $fg = node.props['_forceFg'] {
+    if let $fg = node.props['_force-fg'] {
         lines = apply-forced-fg(lines, fg)
     }
 
@@ -3945,13 +3945,13 @@ fn scrolled(node: Node, path: String, items: Array[Item], total: Int, limit: Int
         return int(s).clamp(0, room)
     }
     let s = (_scrolls[path] ?? 0).clamp(0, room)
-    if node.props['scrollAnchor'] == 'end' && node.props['reveal'] == nil {
+    if node.props['scroll-anchor'] == 'end' && node.props['reveal'] == nil {
         s = room
     }
     if let $it = revealed(items, node.props['reveal']) {
         if it.y + it.h > s + limit {
             s = it.y + it.h - limit
-            if node.props['scrollSnap'] == 'start' {
+            if node.props['scroll-snap'] == 'start' {
                 s = items.map(&.y).filter(y -> y >= s && y <= it.y).min() ?? s
             }
         }
@@ -4072,7 +4072,7 @@ fn layout-box(
         max(mh - chrome-y, 0)
     }
     let floor   = (target-h != nil) ? content-h : max((node.minh ?? 0) - chrome-y, 0)
-    let scroll? = limit != nil && (node.props['scroll'] != nil || node.props['reveal'] != nil || node.overflow == 'scroll' || node.props['scrollAnchor'] == 'end')
+    let scroll? = limit != nil && (node.props['scroll'] != nil || node.props['reveal'] != nil || node.overflow == 'scroll' || node.props['scroll-anchor'] == 'end')
 
     if !scroll? && node.align != 'stretch' && !(node.fwrap? && node.direction == 'row') {
         if let $done = layout-simple(node, max-w, path, ox, oy, content-w, content-h, chrome-l, chrome-t, chrome-x, limit, floor) {
@@ -4133,7 +4133,7 @@ fn layout-box(
         it.lo      = (row? ? r.?minw : r.?minh) ?? 0
         it.hi      = (row? ? r.?maxw : r.?maxh) ?? INF
         it.clo     = (row? ? r.?minh : r.?minw) ?? 0
-        it.lazy?   = scroll? && it.key != target.?key && (r.?props ?? %{})['contentVisibility'] == 'auto'
+        it.lazy?   = scroll? && it.key != target.?key && (r.?props ?? %{})['content-visibility'] == 'auto'
         let fixed  = row? ? r.?height : r.?width
         let text?  = row? && (r :: Node) && r.`tag` == NodeText
         it.align   = r.?self-align ?? node.align
@@ -5790,13 +5790,13 @@ fn dispatch-mouse(app: Component, tree: Element, ev) -> Exit | Bool {
             let focusable = comps.filter(\_.focusable?)
             if #focusable > 0 {
                 set-focus(focusable[0])
-            } else if !path.any?(el -> el.props['onClick'] != nil) {
+            } else if !path.any?(el -> el.props['on-click'] != nil) {
                 set-focus(nil)
             }
             _dragging? = true
             _capture = nil
             if button == 0 {
-                call-prop-handlers(path, ie, 'onClick', app)
+                call-prop-handlers(path, ie, 'on-click', app)
             }
             if ie.stopped? {
                 return true
@@ -5815,13 +5815,13 @@ fn dispatch-mouse(app: Component, tree: Element, ev) -> Exit | Bool {
             let cap = _capture
             _dragging? = false
             _capture = nil
-            call-prop-handlers(path, ie, 'onMouseUp', app)
+            call-prop-handlers(path, ie, 'on-mouse-up', app)
             let targets = (cap != nil) ? [cap] : comps
             (bubble(targets, ev) == Exit) ? Exit : true
         },
 
         event.MouseMove(_) => do {
-            let handled? = call-prop-handlers(path, ie, 'onMouseMove', app)
+            let handled? = call-prop-handlers(path, ie, 'on-mouse-move', app)
             if _dragging? and let $c = _capture {
                 return (deliver(c, ev) == Exit) ? Exit : true
             }
@@ -5833,7 +5833,7 @@ fn dispatch-mouse(app: Component, tree: Element, ev) -> Exit | Bool {
         },
 
         _ => do {
-            if call-prop-handlers(path, ie, 'onScroll', app) {
+            if call-prop-handlers(path, ie, 'on-scroll', app) {
                 return true
             }
             bubble([*comps, app], ev)
@@ -5904,8 +5904,8 @@ fn render-root(app: Component, cols: Int, rows: Int) -> (Output, Element) {
 
 const DEV_SKIP = %{
     'width', 'height', 'children', 'focused?', 'mounted?', 'alive?', 'dirty?',
-    'cachedNode', 'scrollTotal', 'layoutX', 'layoutY', 'layoutMaxW', 'layoutMaxH',
-    'inkCtxFrame', 'inkParent', 'inkMemo', 'inkIntervalTimer', 'inkIntervalPeriod'
+    'cached-node', 'scroll-total', 'layout-x', 'layout-y', 'layout-max-w', 'layout-max-h',
+    'ink-ctx-frame', 'ink-parent', 'ink-memo', 'ink-interval-timer', 'ink-interval-period'
 }
 
 fn plain-value?(v: Any) -> Bool {
@@ -5947,14 +5947,14 @@ fn dev-target(req: Dict[String, Any]) -> Component {
 }
 
 fn field-key(name: String) -> String {
-    name.comb(/\$\d+$/).comb(/^_+/).sub(/-(\w)/, m -> m[1].upper())
+    name.comb(/\$\d+$/).comb(/^_+/)
 }
 
 fn dev-fields(c: Component) -> Dict[String, Any] {
     let fields: Dict[String, Any] = %{}
     for name, v in members(c) {
         let base = name.comb(/\$\d+$/)
-        continue if base in DEV_SKIP || base == '_propNames' || !plain-value?(v)
+        continue if base in DEV_SKIP || base == '_prop-names' || !plain-value?(v)
         fields[base] = v
     }
     fields

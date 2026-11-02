@@ -39,7 +39,7 @@ pub class DatePicker < Component {
     }
 
     __dim() -> Int {
-        date.PlainDate(__year, __month, 1).daysInMonth
+        date.PlainDate(__year, __month, 1).days-in-month
     }
 
     __nav(d) {
@@ -61,7 +61,7 @@ pub class DatePicker < Component {
         }
         __year  = y
         __month = m
-        __day   = __day.clamp(1, date.PlainDate(y, m, 1).daysInMonth)
+        __day   = __day.clamp(1, date.PlainDate(y, m, 1).days-in-month)
         __fire-change()
     }
 
@@ -153,8 +153,8 @@ pub class DatePicker < Component {
         let nclr  = color ?? spec-of-part(part('DatePicker', 'day', fs, variant))
 
         let first = date.PlainDate(__year, __month, 1)
-        let dim   = first.daysInMonth
-        let dow1  = first.dayOfWeek % 7
+        let dim   = first.days-in-month
+        let dow1  = first.day-of-week % 7
 
         let offset = (dow1 - fd + 7) % 7
         __grid-offset = offset

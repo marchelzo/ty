@@ -66,30 +66,6 @@ pub fn fold(s: String) -> String {
     s.lower().comb(/(?<=[a-z0-9])[-_]+(?=[a-z0-9])/)
 }
 
-pub fn camel(name: String) -> String {
-    name.sub(/-([\w$])/, \_[1].upper())
-}
-
-pub fn kebab(name: String) -> String {
-    return name if !name.match?(/^[a-z_]/)
-    let k = name.sub(/(?<=[a-z0-9])[A-Z](?![A-Z])/, \"-{_.lower()}")
-    (camel(k) == name) ? k : name
-}
-
-fn kebab-opt(text: ?String) -> String | nil {
-    match text {
-        $t => kebab-text(t),
-        _  => nil
-    }
-}
-
-pub fn kebab-text(text: String) -> String {
-    text.sub(/\x1b\[[0-9;:]*m|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\d[\w.]*|[A-Za-z_$][\w$]*[?!]*/, match {
-        token and token.match?(/^[a-z_][\w$]*[A-Z]/) => kebab(token),
-        token                                        => token
-    })
-}
-
 pub fn dotted(mod: String) -> String {
     mod.sub('/', '.')
 }
@@ -176,15 +152,8 @@ fn overloads(text: String) -> Array[String] {
     out.filter(\_ != '')
 }
 
-fn spelling-pattern(name: String) -> Regex {
-    name.chars().map(match {
-        /[A-Z]/ => /(?:${$0}|-${$0.lower()})/,
-        c       => /${c}/
-    }).fold(/(?:)/, (r, c) -> /${r}${c}/)
-}
-
 fn spelling(name: String) -> Regex {
-    /(?<![\w-])${spelling-pattern(name)}(?![\w?!-])/
+    /(?<![\w-])${name}(?![\w?!-])/
 }
 
 class Source {
@@ -304,7 +273,7 @@ class Harvest {
     }
 
     qual(owner: Array[String], name: String) -> String {
-        [dotted(self.name) if self.name != 'prelude' && !local?, *owner.map(kebab), name].join('.')
+        [dotted(self.name) if self.name != 'prelude' && !local?, *owner, name].join('.')
     }
 
     emit(
@@ -321,20 +290,19 @@ class Harvest {
         rhs: ?String = nil
     ) {
         let src: ?String = origin['src']
-        let name = kebab(name)
         let ctype = show(type, color: true)
         let wtype = show(type, color: true, width: TYPE_WIDTH)
         out.push(%{
             'name':  name,
-            'qual':  kebab-opt(qual) ?? self.qual(owner, name),
+            'qual':  qual ?? self.qual(owner, name),
             'mod':   dotted(self.name),
-            'owner': owner ? owner.map(kebab).join('.') : nil,
+            'owner': owner ? owner.join('.') : nil,
             'kind':  kind,
-            'type':  kebab-opt(show(type)),
-            'ctype': kebab-opt(ctype),
-            'wtype': (wtype != ctype) ? kebab-opt(wtype) : nil,
-            'decl':  kebab-opt(decl),
-            'hdecl': kebab-opt(hdecl),
+            'type':  show(type),
+            'ctype': ctype,
+            'wtype': (wtype != ctype) ? wtype : nil,
+            'decl':  decl,
+            'hdecl': hdecl,
             'doc':   doc-text(doc),
             'src':   src,
             'hsrc':  origin['hsrc'],
@@ -572,9 +540,9 @@ class Harvest {
     }
 
     declared(name: String, kind: String, body: Body) -> Array[(String, String | nil)] {
-        return [] if !body.text.contains?(kebab(name)) && !body.text.contains?(name)
+        return [] if !body.text.contains?(name)
         let modifier = (kind == 'static') ? /static\s+/ : /(?!static\s)/
-        let head = /^${body.indent}${modifier}${spelling-pattern(name)}(?=\s*[(\[]|\s*->|\s*;?\s*$)/
+        let head = /^${body.indent}${modifier}${name}(?=\s*[(\[]|\s*->|\s*;?\s*$)/
         let found = []
         for line; i in body.lines if head.test(line) && bracket-depth(line) == 0 {
             found.push(decl-line(body.first + i, name))
@@ -609,8 +577,8 @@ class Harvest {
                 doc:    op.doc,
                 origin: definition-of(op.def),
                 qual:   "{lhs ?? 'Any'} {op.op} {rhs ?? 'Any'}",
-                lhs:    kebab-opt(lhs),
-                rhs:    kebab-opt(rhs)
+                lhs:    lhs,
+                rhs:    rhs
             )
         }
     }

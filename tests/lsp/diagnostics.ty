@@ -9,7 +9,7 @@ let tyls-cmd = getenv('TY_LS_CMD').?words() ?? [ty.executable, '--ls']
 let dir = Path('/tmp') / "tyls-diagnostics-{getpid()}"
 dir.mkdir(parents=true, exist-ok=true)
 
-onExit(fn () { dir.rmtree(quiet=true) })
+on-exit(fn () { dir.rmtree(quiet=true) })
 
 let files = %{
     'type.ty':         'fn f(x: Int) -> Int { x + 1 }\nlet z = f("s")\n',
@@ -28,7 +28,7 @@ let tyls = spawn(tyls-cmd, stdin=SPAWN_PIPE, stdout=SPAWN_PIPE, stderr=SPAWN_NUL
 let tyls-in  = io.open(tyls.stdin, 'w')
 let tyls-out = io.open(tyls.stdout, 'r')
 
-onExit(fn () { kill(tyls.pid, SIGTERM) })
+on-exit(fn () { kill(tyls.pid, SIGTERM) })
 
 fn compile(name: String, check: Bool) -> _ {
     let request = {
@@ -39,7 +39,7 @@ fn compile(name: String, check: Bool) -> _ {
     }
     tyls-in.write("{json.encode(request)}\n")
     tyls-in.flush()
-    let $line = tyls-out.nextLine() or throw 'tyls closed its output'
+    let $line = tyls-out.next-line() or throw 'tyls closed its output'
     let response: _ = json.parse(line)
     response
 }

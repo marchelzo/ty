@@ -8,7 +8,7 @@ import ety
 import path (Path)
 import dirs
 import pretty (pretty)
-import help.corpus as corpus (Entry, Snippet, fold, dedent, dotted, flat, kebab-text)
+import help.corpus as corpus (Entry, Snippet, fold, dedent, dotted, flat)
 
 let ink = Chalk()
 
@@ -713,12 +713,12 @@ fn markdown-line(line: String) -> Text {
 }
 
 fn value-page(page: Page, text: String, value: _, type: _) {
-    let shown = kebab-text((try { pretty(value, width: page.cols - 4) }) ?? str(value))
+    let shown = (try { pretty(value, width: page.cols - 4) }) ?? str(value)
     page.title(hl(text), ink"[kind]value[/]")
     page.blank()
     page.put(ink"  [dim]value[/]  ", shown.split('\n').join('\n         '))
     if let $t = type {
-        page.put(ink"  [dim]type[/]   ", kebab-text(types.show(t, color: !plain?(), width: page.cols - 12)).split('\n').join('\n         '))
+        page.put(ink"  [dim]type[/]   ", types.show(t, color: !plain?(), width: page.cols - 12).split('\n').join('\n         '))
     }
     page.put(ink"  [dim]class[/]  [name]{class-name(class-of(value))}[/]")
     if let $cls = class-entry(class-of(value)) {
@@ -929,7 +929,7 @@ fn symbolic(parts: Array[String]) -> Answer | nil {
         }
     }
 
-    let hits = index().qual(text).filter(\corpus.kebab(_.qual) == corpus.kebab(text))
+    let hits = index().qual(text).filter(\_.qual == text)
     if hits {
         return Answer(hits, hint: unimported(hits, aliases))
     }
@@ -1023,7 +1023,7 @@ fn not-found(page: Page, text: String) {
 
 fn terminal-note(answer: Answer) -> Line | nil {
     match (answer.returns, answer.hint) {
-        ($t, _) => ink"[dim]this call returns[/] {kebab-text(types.show(t, color: !plain?()))}",
+        ($t, _) => ink"[dim]this call returns[/] {types.show(t, color: !plain?())}",
         (_, $e) => import-hint(e),
         _       => nil
     }
@@ -1053,7 +1053,7 @@ fn render(page: Page, answer: Answer, text: String = '') {
 
 fn type-page(page: Page, answer: Answer) {
     let t = answer.type
-    page.put(ink"[dim]type[/]  ", kebab-text(types.show(t, color: !plain?(), width: page.cols - 8)))
+    page.put(ink"[dim]type[/]  ", types.show(t, color: !plain?(), width: page.cols - 8))
     let nominal? = match t {
         ty.Value(_) or ty.Subscript(ty.Value(_), _) => true,
         _                                           => false
@@ -1136,7 +1136,7 @@ fn reply(query: String) -> Reply {
         return Found(found, text)
     }
 
-    let named = lib().named(text).filter(\corpus.kebab(_.name) == corpus.kebab(text))
+    let named = lib().named(text).filter(\_.name == text)
     if #named > 3 {
         return Listing(text, named.sort(by=sort-key))
     }
@@ -1502,7 +1502,7 @@ fn md-hit(e: Entry) -> String {
 
 fn md-notes(answer: Answer) -> Array[String] {
     match (answer.returns, answer.hint) {
-        ($t, _) => ["This call returns {code(kebab-text(types.show(t)))}."],
+        ($t, _) => ["This call returns {code(types.show(t))}."],
         (_, $e) => ["Not in scope; bring it in with {code(import-statement(e))}."],
         _       => []
     }
@@ -1621,8 +1621,8 @@ fn md-value(text: String, value: _, type: _) -> String {
     let methods = (entry != nil) ? lib().children(entry.?qual ?? '').filter(public-method?).map(&.name).nub().sort() : []
     template(MD_VALUE)(
         text: text,
-        shown: kebab-text(shown),
-        inferred: (type != nil) ? kebab-text(types.show(type)) : nil,
+        shown: shown,
+        inferred: (type != nil) ? types.show(type) : nil,
         cls: class-name(cls),
         methods: methods.map(code).join(', '),
         code: code,
@@ -1632,7 +1632,7 @@ fn md-value(text: String, value: _, type: _) -> String {
 
 fn md-type(answer: Answer) -> String {
     let t = answer.type
-    let shown = kebab-text(types.show(t, width: 96))
+    let shown = types.show(t, width: 96)
     let nominal? = match t {
         ty.Value(_) or ty.Subscript(ty.Value(_), _) => true,
         _                                           => false

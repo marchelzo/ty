@@ -90,7 +90,7 @@ let geom   = ws.write('geom.ty', GEOM)
 let main   = ws.write('main.ty', MAIN)
 let server = Server(ws)
 
-onExit(fn () {
+on-exit(fn () {
     server.close()
     ws.remove()
 })

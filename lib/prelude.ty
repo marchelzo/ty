@@ -504,7 +504,7 @@ class Function : Iter {
     }
 
     bind(x) {
-        bindMethod(self, x)
+        bind-method(self, x)
     }
 
     apply(x, *ys) {
@@ -592,8 +592,8 @@ class Array[T] : Iterable[T] {
     group!() -> Array[Array[T]];
     group![U](f: T -> U) -> Array[Array[T]];
     group-by![U](f: T -> U) -> Array[Array[T]];
-    groups-of(n: Int, keepShort: Bool = true) -> Array[Array[T]];
-    groups-of!(n: Int, keepShort: Bool = true) -> Array[Array[T]];
+    groups-of(n: Int, keep-short: Bool = true) -> Array[Array[T]];
+    groups-of!(n: Int, keep-short: Bool = true) -> Array[Array[T]];
     intersperse[U](sep: U) -> Array[T | U];
     intersperse![U](sep: U) -> Array[T | U];
     insert(i: Int, *xs: T) -> nil;
@@ -839,7 +839,7 @@ class Array[T] : Iterable[T] {
 
     flat(n: ?Int) -> Flat[T];
 
-    flatMap[U](f: T -> Iterable[U]) -> Array[U] {
+    flat-map[U](f: T -> Iterable[U]) -> Array[U] {
         map(x -> __spliced(f(x))).flat(1)
     }
 
@@ -975,7 +975,7 @@ class Array[T] : Iterable[T] {
         join()
     }
 
-    popWhile(pred: T -> _) -> Array[T] {
+    pop-while(pred: T -> _) -> Array[T] {
         while #self > 0 && pred(self[-1]) {
             self.pop()
         }
@@ -983,7 +983,7 @@ class Array[T] : Iterable[T] {
         return self
     }
 
-    tryPop() {
+    try-pop() {
         (#self > 0) ? Some(self.pop()) : None
     }
 
@@ -1270,7 +1270,7 @@ class Dict[K, V] : Iterable[(K, V)] {
         ![*self].any?(\_ not in o)
     }
 
-    iterValues*() {
+    iter-values*() {
         for _, v in self {
             yield v
         }
@@ -1584,11 +1584,11 @@ class String : Iterable[String], IntoPtr[Int], PathLike {
         comb(/^\s+|\s+$/)
     }
 
-    trimRight() {
+    trim-right() {
         comb(/\s+$/)
     }
 
-    trimLeft() {
+    trim-left() {
         comb(/^\s+/)
     }
 
@@ -1596,11 +1596,11 @@ class String : Iterable[String], IntoPtr[Int], PathLike {
         comb(/^\s+|\s+$/)
     }
 
-    stripRight() {
+    strip-right() {
         comb(/\s+$/)
     }
 
-    stripLeft() {
+    strip-left() {
         comb(/^\s+/)
     }
 
@@ -1833,7 +1833,7 @@ class Int : IntoPtr[_] {
         self == 0
     }
 
-    nonZero? -> Bool {
+    non-zero? -> Bool {
         self != 0
     }
 
@@ -2339,24 +2339,24 @@ class Tuple[...T] {
 
     %(fs) {
         if Tuple.named?(self) {
-            let myMembers: Dict[String, _] = members(self)
-            let tMembers: Dict[String, _] = members(fs)
+            let my-members: Dict[String, _] = members(self)
+            let t-members: Dict[String, _] = members(fs)
 
-            for k, (v: _) in tMembers {
-                if let $c = myMembers[k] {
-                    myMembers[k] = (c.?isTuple() && v.?isTuple()) ? (c % v) : v(c)
+            for k, (v: _) in t-members {
+                if let $c = my-members[k] {
+                    my-members[k] = (c.?is-tuple() && v.?is-tuple()) ? (c % v) : v(c)
                 } else {
-                    myMembers[k] = v(nil)
+                    my-members[k] = v(nil)
                 }
             }
 
-            tuple(**myMembers)
+            tuple(**my-members)
         } else {
             tuple(*[*fs].zip-with(\_(_), [*self]))
         }
     }
 
-    isTuple() {
+    is-tuple() {
         true
     }
 
@@ -2365,18 +2365,18 @@ class Tuple[...T] {
     }
 
     __match__(t) {
-        let myMembers = members(self)
+        let my-members = members(self)
 
-        if not let $tMembers = members(t) {
+        if not let $t-members = members(t) {
             return false
         }
 
-        if #myMembers.diff(tMembers) != 0 {
+        if #my-members.diff(t-members) != 0 {
             return false
         }
 
-        for k, v in tMembers {
-            if !(v :: myMembers[k]) {
+        for k, v in t-members {
+            if !(v :: my-members[k]) {
                 return false
             }
         }
@@ -2557,7 +2557,7 @@ tag Ok {
           Ok(f(self))
      }
 
-     flatMap(f) {
+     flat-map(f) {
           f(self)
      }
 }
@@ -2565,7 +2565,7 @@ tag Ok {
 tag Err {
      __str__() { str(self) }
      map()     { self }
-     flatMap() { self }
+     flat-map() { self }
 }
 
 tag CType;
@@ -2658,16 +2658,16 @@ trait Iterable[T] {
         __iter__().take(n)
     }
 
-    takeWhile(pred) {
-        __iter__().takeWhile(pred)
+    take-while(pred) {
+        __iter__().take-while(pred)
     }
 
     drop(n) {
         __iter__().drop(n)
     }
 
-    dropWhile(pred) {
-        __iter__().dropWhile(pred)
+    drop-while(pred) {
+        __iter__().drop-while(pred)
     }
 
     set() {
@@ -2734,8 +2734,8 @@ trait Iterable[T] {
         __iter__().intersperse(sep)
     }
 
-    groupsOf(n: Int, keepShort: Bool = true) -> Iterable[Array[T]] {
-        __iter__().groupsOf(n, keepShort=keepShort)
+    groups-of(n: Int, keep-short: Bool = true) -> Iterable[Array[T]] {
+        __iter__().groups-of(n, keep-short=keep-short)
     }
 
     window[U](n: Int, f: (*T) -> U) -> Iterable[U] {
@@ -2783,20 +2783,20 @@ trait Iterable[T] {
         __iter__().unzip4(*args, **kwargs)
     }
 
-    unzipWith(*args, %kwargs) {
-        __iter__().unzipWith(*args, **kwargs)
+    unzip-with(*args, %kwargs) {
+        __iter__().unzip-with(*args, **kwargs)
     }
 
-    unzipWith2(*args, %kwargs) {
-        __iter__().unzipWith2(*args, **kwargs)
+    unzip-with2(*args, %kwargs) {
+        __iter__().unzip-with2(*args, **kwargs)
     }
 
-    unzipWith3(*args, %kwargs) {
-        __iter__().unzipWith3(*args, **kwargs)
+    unzip-with3(*args, %kwargs) {
+        __iter__().unzip-with3(*args, **kwargs)
     }
 
-    unzipWith4(*args, %kwargs) {
-        __iter__().unzipWith4(*args, **kwargs)
+    unzip-with4(*args, %kwargs) {
+        __iter__().unzip-with4(*args, **kwargs)
     }
 
     coalesce[U](default: U = nil) -> (T & Object) | U {
@@ -2843,8 +2843,8 @@ trait Iterable[T] {
         }
     }
 
-    chainAll[U]() -> Generator[U] where T: Iterable[U] {
-        __iter__().chainAll()
+    chain-all[U]() -> Generator[U] where T: Iterable[U] {
+        __iter__().chain-all()
     }
 
     cycle() {
@@ -3089,7 +3089,7 @@ trait Iter[T] < Iterable[T] {
         }
     }
 
-    unzipWith(f: _, n: _= nil) {
+    unzip-with(f: _, n: _= nil) {
         let lists = match n {
             $n => [[] for ..n],
 
@@ -3109,32 +3109,32 @@ trait Iter[T] < Iterable[T] {
         return tuple(*lists)
     }
 
-    unzipWith2(*args, %kwargs) {
-        unzipWith(*args, **kwargs, f=id, n=2)
+    unzip-with2(*args, %kwargs) {
+        unzip-with(*args, **kwargs, f=id, n=2)
     }
 
-    unzipWith3(*args, %kwargs) {
-        unzipWith(*args, **kwargs, f=id, n=3)
+    unzip-with3(*args, %kwargs) {
+        unzip-with(*args, **kwargs, f=id, n=3)
     }
 
-    unzipWith4(*args, %kwargs) {
-        unzipWith(*args, **kwargs, f=id, n=4)
+    unzip-with4(*args, %kwargs) {
+        unzip-with(*args, **kwargs, f=id, n=4)
     }
 
     unzip(*args, %kwargs) {
-        unzipWith(*args, **kwargs, f=id)
+        unzip-with(*args, **kwargs, f=id)
     }
 
     unzip2[A, B](*args, %kwargs) -> (Array[A], Array[B]) where T: (A, B) {
-        unzipWith(*args, **kwargs, f=id, n=2)
+        unzip-with(*args, **kwargs, f=id, n=2)
     }
 
     unzip3[A, B, C](*args, %kwargs) -> (Array[A], Array[B], Array[C]) where T: (A, B, C) {
-        unzipWith(*args, **kwargs, f=id, n=3)
+        unzip-with(*args, **kwargs, f=id, n=3)
     }
 
     unzip4[A, B, C, D](*args, %kwargs) -> (Array[A], Array[B], Array[C], Array[D]) where T: (A, B, C, D) {
-        unzipWith(*args, **kwargs, f=id, n=4)
+        unzip-with(*args, **kwargs, f=id, n=4)
     }
 
     zip-with*[...U, R](
@@ -3365,9 +3365,9 @@ trait Iter[T] < Iterable[T] {
         }
     }
 
-    groupsOf*(n: Int, keepShort: Bool = true) -> Generator[Array[T]] {
+    groups-of*(n: Int, keep-short: Bool = true) -> Generator[Array[T]] {
         while let xs = take(n).list() and (#xs > 0) {
-            if (#xs == n) || keepShort {
+            if (#xs == n) || keep-short {
                 yield xs
             }
         }
@@ -3462,7 +3462,7 @@ trait Iter[T] < Iterable[T] {
         }
     }
 
-    takeWhile*(pred) {
+    take-while*(pred) {
         while let Some(x) = __next__() {
             if pred(x) {
                 yield x
@@ -3479,7 +3479,7 @@ trait Iter[T] < Iterable[T] {
         return self
     }
 
-    dropWhile*(pred) {
+    drop-while*(pred) {
         while let Some(x) = __next__() {
             if !pred(x) {
                 yield x
@@ -3540,12 +3540,12 @@ trait Iter[T] < Iterable[T] {
         }
 
         let m = x
-        let mKey = k(m)
+        let m-key = k(m)
 
         while let Some(x) = __next__() {
             let key = k(x)
-            if key > mKey {
-                m, mKey = x, key
+            if key > m-key {
+                m, m-key = x, key
             }
         }
 
@@ -3562,12 +3562,12 @@ trait Iter[T] < Iterable[T] {
         }
 
         let m = x
-        let mKey = k(m)
+        let m-key = k(m)
 
         while let Some(x) = __next__() {
             let key = k(x)
-            if key < mKey {
-                m, mKey = x, key
+            if key < m-key {
+                m, m-key = x, key
             }
         }
 
@@ -3580,17 +3580,17 @@ trait Iter[T] < Iterable[T] {
         }
 
         let max = x
-        let maxKey = k(x)
+        let max-key = k(x)
 
         let min = max
-        let minKey = maxKey
+        let min-key = max-key
 
         while let Some(x) = __next__() {
             let key = k(x)
-            if key < minKey {
-                min, minKey = x, key
-            } else if key > maxKey {
-                max, maxKey = x, key
+            if key < min-key {
+                min, min-key = x, key
+            } else if key > max-key {
+                max, max-key = x, key
             }
         }
 
@@ -3611,7 +3611,7 @@ trait Iter[T] < Iterable[T] {
         }
     }
 
-    chainAll*[U]() -> Generator[U] where T: Iterable[U] {
+    chain-all*[U]() -> Generator[U] where T: Iterable[U] {
         for it in self {
             for x in it.__iter__() {
                 yield x
@@ -4140,7 +4140,7 @@ fn zip[T]() -> Array[T] { [] }
 fn zip[T, ...U](xs: Array[T], *ys: ...Iterable[U]) -> Array[(T, U)] { xs.zip(*ys) }
 fn zip[T, ...U](xs: Iterable[T], *ys: ...Iterable[U]) -> Iterable[(T, U)] { xs.zip(*ys) }
 
-fn onExit(f) {
+fn on-exit(f) {
     __EXIT_HOOKS__.push(f)
 }
 
@@ -4195,8 +4195,8 @@ class BaseLock {
         return LockGuard(__lock)
     }
 
-    tryLock() {
-        if thread.tryLock(__lock) {
+    try-lock() {
+        if thread.try-lock(__lock) {
             return LockGuard(__lock)
         }
     }
@@ -4223,7 +4223,7 @@ class Mutex < BaseLock {
 
 class SpinLock < BaseLock {
     init() {
-        super(thread.spinLock())
+        super(thread.spin-lock())
     }
 }
 
@@ -4511,15 +4511,15 @@ class CondVar {
     }
 
     wait(mtx: Mutex, timeout: ?time::Timeout = nil) -> Bool {
-        thread.waitCond(__var, mtx.inner, timeout)
+        thread.wait-cond(__var, mtx.inner, timeout)
     }
 
     signal() {
-        thread.signalCond(__var)
+        thread.signal-cond(__var)
     }
 
     broadcast() {
-        thread.broadcastCond(__var)
+        thread.broadcast-cond(__var)
     }
 
     inner -> _ {
@@ -4574,8 +4574,8 @@ class Thread[T] {
         __handle = thread.create(func, *args, **kwargs)
     }
 
-    static getName(t=nil) -> String | nil {
-        thread.getName(t)
+    static get-name(t=nil) -> String | nil {
+        thread.get-name(t)
     }
 
     static kill(sig: Int) {
@@ -4600,12 +4600,12 @@ class Thread[T] {
         )
     }
 
-    getName() -> String | nil {
-        thread.getName(__handle)
+    get-name() -> String | nil {
+        thread.get-name(__handle)
     }
 
-    setName(name: String) {
-        thread.setName(name)
+    set-name(name: String) {
+        thread.set-name(name)
     }
 
     join() -> T {
@@ -4642,7 +4642,7 @@ macro print!(*xs) {
     ty.CompileTime($$[ do { print(*$$xs, sep=' '); nil } $$])
 }
 
-macro showCode {
+macro show-code {
     let e = parse.stmt(0)
     print(e)
     e
@@ -5011,7 +5011,7 @@ class AnyOf {
 }
 
 macro __walk! {
-    fn copySource(a: _, b: _) -> _ { ty.copySource(a, b) }
+    fn copy-source(a: _, b: _) -> _ { ty.copy-source(a, b) }
 
     fn walk-part(part: _, walk: _, f: _) -> _ {
         ({
@@ -5029,7 +5029,7 @@ macro __walk! {
             return nil
         }
 
-        let tree = copySource(tree, match tree {
+        let tree = copy-source(tree, match tree {
             ty.Stop(tree) => tree,
 
             ty.Id({name, ?module, ?constraint})
@@ -5358,7 +5358,7 @@ macro __walk! {
             _ => tree
         })
 
-        return copySource(tree, f(tree))
+        return copy-source(tree, f(tree))
     }
 
     ty.Value(walk)
@@ -5444,7 +5444,7 @@ macro __desugar_partial__(call: _) {
             ty.Id({name, module: ''})
         }
 
-        let reducedArgs = args.map(e -> __walk!(e, match {
+        let reduced-args = args.map(e -> __walk!(e, match {
             ty.Id({name: '_', *})           => param(i++),
             ty.Id({name: /^\$(\d+)$/, *})   => param(int($1) - 1),
             ty.Id({name: /^\$(_+\d*)$/, *}) => ty.Id({name: "${$1[1;]}"}),
@@ -5460,7 +5460,7 @@ macro __desugar_partial__(call: _) {
         if _argv   != nil { params.push(ty.Gather(_argv))   }
         if _kwargs != nil { params.push(ty.Kwargs(_kwargs)) }
 
-        ty.Func({params, body: go(reducedArgs, mkcall, d - 1)})
+        ty.Func({params, body: go(reduced-args, mkcall, d - 1)})
     }
 
     go(args, mkcall, max(depth, 1))

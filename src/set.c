@@ -421,7 +421,7 @@ set_pop(Ty *ty, Value *self, int argc, Value *kwargs)
 static Value
 set_to_array(Ty *ty, Value *self, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Set.toArray()", 0);
+        ASSERT_ARGC("Set.to-array()", 0);
 
         Array *xs = vAn(self->set->count);
         htfor(it, self->set) {
@@ -551,7 +551,7 @@ DEFINE_METHOD_TABLE(
         { .name = "subset?",   .func = set_subset    },
         { .name = "subtract",  .func = set_subtract  },
         { .name = "superset?", .func = set_superset  },
-        { .name = "toArray",   .func = set_to_array  },
+        { .name = "to-array",  .func = set_to_array  },
         { .name = "update",    .func = set_update    },
 );
 

@@ -17,16 +17,16 @@ clap! Compare {
     cached: Bool
 
     /// Only re-run ty (use cached Python)
-    tyOnly: Bool
+    ty-only: Bool
 
     /// Only re-run Python (use cached ty)
-    pyOnly: Bool
+    py-only: Bool
 
     /// Force JIT mode for comparison
     jit: Bool, short: 'j'
 
     /// Force non-JIT mode for comparison
-    noJit: Bool, short: 'J'
+    no-jit: Bool, short: 'J'
 
     /// Number of timed rounds
     rounds: Int, short: 'n', default: 5, check: 1..100
@@ -48,16 +48,16 @@ fn ty-results-file(jit: Bool) {
 let PY_RESULTS = "{PERF_DIR}/results_py.json"
 
 let TY_TO_DISPLAY = %{
-    'chaosGame':     'chaos',
-    'fannkuchBench': 'fannkuch',
-    'floatOps':      'float',
-    'genTree':       'generators',
-    'nbody':         'nbody',
-    'nqueens':       'nqueens',
-    'raytrace':      'raytrace',
-    'recursion':     'recursion',
-    'richardsBench': 'richards',
-    'spectralNorm':  'spectral_norm',
+    'chaos-game':     'chaos',
+    'fannkuch-bench': 'fannkuch',
+    'float-ops':      'float',
+    'gen-tree':       'generators',
+    'nbody':          'nbody',
+    'nqueens':        'nqueens',
+    'raytrace':       'raytrace',
+    'recursion':      'recursion',
+    'richards-bench': 'richards',
+    'spectral-norm':  'spectral_norm',
 }
 
 fn fmt-ratio(ratio: Float) -> String {
@@ -240,7 +240,7 @@ fn print-table(
 fn main() {
     let (opts, _) = Compare.parse()
 
-    let jit = if opts.noJit { false }
+    let jit = if opts.no-jit { false }
          else if opts.jit   { true  }
          else               { ty.jit }
 
@@ -253,7 +253,7 @@ fn main() {
         ty-results = load-cached(ty-res-file, 'ty')
         py-results = load-cached(PY_RESULTS, 'Python')
     } else {
-        ty-results = if opts.pyOnly {
+        ty-results = if opts.py-only {
             load-cached(ty-res-file, 'ty')
         } else {
             run-ty(
@@ -262,7 +262,7 @@ fn main() {
             )
         }
 
-        py-results = if opts.tyOnly {
+        py-results = if opts.ty-only {
             load-cached(PY_RESULTS, 'Python')
         } else {
             run-python(

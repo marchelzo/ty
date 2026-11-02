@@ -1,5 +1,5 @@
 import ty
-import ty.test.core as core (Test, Fixture, camel-name, kebab-name)
+import ty.test.core as core (Test, Fixture)
 import ty.test.patch as patching
 
 pub class FixtureError < RuntimeError {
@@ -15,11 +15,11 @@ fn signature-of(f: Any) -> Signature {
 }
 
 fn shown(name: String) -> String {
-    "`{kebab-name(name)}`"
+    "`{name}`"
 }
 
 fn chain(stack: Array[String], name: String) -> String {
-    [*stack, name].map(kebab-name).join(' -> ')
+    [*stack, name].join(' -> ')
 }
 
 pub class Resolver {

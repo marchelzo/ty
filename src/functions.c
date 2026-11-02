@@ -148,7 +148,7 @@ TyFunctionsInit(Ty *ty)
         M_ID("band");
         M_ID("bavail");
         M_ID("bfree");
-        M_ID("blankLine");
+        M_ID("blank-line");
         M_ID("blksize");
         M_ID("blocks");
         M_ID("bsize");
@@ -203,8 +203,8 @@ TyFunctionsInit(Ty *ty)
         M_ID("ispeed");
         M_ID("isrss");
         M_ID("ixrss");
-        M_ID("keepComments");
-        M_ID("keepNewline");
+        M_ID("keep-comments");
+        M_ID("keep-newline");
         M_ID("kind");
         M_ID("last");
         M_ID("lflag");
@@ -262,9 +262,9 @@ TyFunctionsInit(Ty *ty)
         M_ID("src");
         M_ID("stack");
         M_ID("start");
-        M_ID("staticGetters");
-        M_ID("staticMethods");
-        M_ID("staticSetters");
+        M_ID("static-getters");
+        M_ID("static-methods");
+        M_ID("static-setters");
         M_ID("status");
         M_ID("stderr");
         M_ID("stdin");
@@ -694,10 +694,10 @@ TY_BUILTIN_RAW(__debug)
         return INTEGER(EnableLogging += INT_ARG(0));
 }
 
-// readLine() -> String | nil
+// read-line() -> String | nil
 TY_BUILTIN_RAW(read)
 {
-        ASSERT_ARGC("readLine()", 0);
+        ASSERT_ARGC("read-line()", 0);
 
         int c;
         v0(B);
@@ -1100,7 +1100,7 @@ builtin_queue(Ty *ty, int argc, Value *kwargs)
 {
         ASSERT_ARGC("Queue()", 0, 1, 2);
 
-        Value *max = NAMED("maxLen");
+        Value *max = NAMED("max-len");
         Value  out = QUEUE(queue_new(ty));
 
         if (argc == 2) {
@@ -4283,10 +4283,10 @@ TY_BUILTIN_RAW(os_spawn)
                         zP("non-string in array passed to os.spawn()");
 
         Value *detached = NAMED("detach");
-        Value *combine = NAMED("combineOutput");
-        Value *share_stderr = NAMED("shareStderr");
-        Value *share_stdout = NAMED("shareStdout");
-        Value *share_stdin = NAMED("shareStdin");
+        Value *combine = NAMED("combine-output");
+        Value *share_stderr = NAMED("share-stderr");
+        Value *share_stdout = NAMED("share-stdout");
+        Value *share_stdin = NAMED("share-stdin");
 
         if (detached != NULL && !value_truthy(ty, detached)) detached = NULL;
         if (combine != NULL && !value_truthy(ty, combine)) combine = NULL;
@@ -4438,9 +4438,9 @@ TY_BUILTIN_RAW(os_spawn)
                 "stdin",    vStdin,
                 "stdout",   vStdout,
                 "stderr",   vStderr,
-                "hStdin",   PTR((void *)_get_osfhandle(vStdin.z)),
-                "hStdout",  PTR((void *)_get_osfhandle(vStdout.z)),
-                "hStderr",  PTR((void *)_get_osfhandle(vStderr.z)),
+                "h-stdin",  PTR((void *)_get_osfhandle(vStdin.z)),
+                "h-stdout", PTR((void *)_get_osfhandle(vStdout.z)),
+                "h-stderr", PTR((void *)_get_osfhandle(vStderr.z)),
                 "pid",      INTEGER(piProcInfo.dwProcessId),
                 "handle",   PTR((void *)piProcInfo.hProcess)
         );
@@ -4863,10 +4863,10 @@ TY_BUILTIN_RAW(thread_mutex)
         return GCPTR(mtx, mtx);
 }
 
-// thread.spinLock() -> Ptr[Any]
+// thread.spin-lock() -> Ptr[Any]
 TY_BUILTIN_RAW(thread_spinlock)
 {
-        ASSERT_ARGC("thread.spinLock()", 0);
+        ASSERT_ARGC("thread.spin-lock()", 0);
         TySpinLock *spin = mAo(sizeof *spin, GC_SPINLOCK);
         TySpinLockInit(spin);
         return GCPTR(spin, spin);
@@ -4881,14 +4881,14 @@ TY_BUILTIN_RAW(thread_cond)
         return GCPTR(cond, cond);
 }
 
-// thread.waitCond(
+// thread.wait-cond(
 //     cond: Ptr[Any],
 //     mtx: Ptr[Any],
 //     timeout: ?time::Timeout = nil
 // ) -> Bool
 TY_BUILTIN_RAW(thread_cond_wait)
 {
-        ASSERT_ARGC("thread.waitCond()", 2, 3);
+        ASSERT_ARGC("thread.wait-cond()", 2, 3);
 
         TyCondVar *cond = PTR_ARG(0);
         TyMutex    *mtx = PTR_ARG(1);
@@ -4909,17 +4909,17 @@ TY_BUILTIN_RAW(thread_cond_wait)
         return BOOLEAN(ok);
 }
 
-// thread.signalCond(cond: Ptr[Any]) -> Bool
+// thread.signal-cond(cond: Ptr[Any]) -> Bool
 TY_BUILTIN_RAW(thread_cond_signal)
 {
-        ASSERT_ARGC("thread.signalCond()", 1);
+        ASSERT_ARGC("thread.signal-cond()", 1);
         return BOOLEAN(TyCondVarSignal(PTR_ARG(0)));
 }
 
-// thread.broadcastCond(cond: Ptr[Any]) -> Bool
+// thread.broadcast-cond(cond: Ptr[Any]) -> Bool
 TY_BUILTIN_RAW(thread_cond_broadcast)
 {
-        ASSERT_ARGC("thread.broadcastCond()", 1);
+        ASSERT_ARGC("thread.broadcast-cond()", 1);
         return BOOLEAN(TyCondVarBroadcast(PTR_ARG(0)));
 }
 
@@ -4944,15 +4944,15 @@ TY_BUILTIN_RAW(thread_notify)
 // thread.notified?(note: Ptr[Any]) -> Bool
 TY_BUILTIN_RAW(thread_is_notified)
 {
-        ASSERT_ARGC("thread.isNotified()", 1);
+        ASSERT_ARGC("thread.is-notified()", 1);
         TyNote *np = PTR_ARG(0);
         return BOOLEAN(TyNoteIsNotified(*np));
 }
 
-// thread.waitNote(note: Ptr[Any], timeout: ?time::Timeout = nil) -> Bool
+// thread.wait-note(note: Ptr[Any], timeout: ?time::Timeout = nil) -> Bool
 TY_BUILTIN_RAW(thread_wait_note)
 {
-        ASSERT_ARGC("thread.waitNote()", 1, 2);
+        ASSERT_ARGC("thread.wait-note()", 1, 2);
 
         TyNote    *np = PTR_ARG(0);
         TyDeadline d  = DEADLINE_OPT(1);
@@ -4973,16 +4973,16 @@ TY_BUILTIN_RAW(thread_counter)
         return GCPTR(cp, cp);
 }
 
-// thread.countAdd(counter: Ptr[Any], delta: Int) -> Int
+// thread.count-add(counter: Ptr[Any], delta: Int) -> Int
 TY_BUILTIN_RAW(thread_count_add)
 {
-        ASSERT_ARGC("thread.countAdd()", 2);
+        ASSERT_ARGC("thread.count-add()", 2);
         TyCounter *cp = PTR_ARG(0);
         i32 delta = (i32)INT_ARG(1);
         return INTEGER(TyCounterAdd(*cp, delta));
 }
 
-// thread.countValue(counter: Ptr[Any]) -> Int
+// thread.count-value(counter: Ptr[Any]) -> Int
 TY_BUILTIN_RAW(thread_count_value)
 {
         ASSERT_ARGC("thread.count-value()", 1);
@@ -4990,7 +4990,7 @@ TY_BUILTIN_RAW(thread_count_value)
         return INTEGER(TyCounterValue(*cp));
 }
 
-// thread.countWait(counter: Ptr[Any], timeout: ?time::Timeout = nil) -> Int
+// thread.count-wait(counter: Ptr[Any], timeout: ?time::Timeout = nil) -> Int
 TY_BUILTIN_RAW(thread_count_wait)
 {
         ASSERT_ARGC("thread.count-wait()", 1, 2);
@@ -5005,7 +5005,7 @@ TY_BUILTIN_RAW(thread_count_wait)
         return INTEGER(v);
 }
 
-// thread.waitAny(
+// thread.wait-any(
 //     objects: Array[Ptr[Any]],
 //     timeout: ?time::Timeout = nil,
 //     lock: Any = nil
@@ -5099,10 +5099,10 @@ TY_BUILTIN_RAW(thread_lock)
         return BOOLEAN(ok);
 }
 
-// thread.tryLock(lock: Ptr[Any]) -> Bool
+// thread.try-lock(lock: Ptr[Any]) -> Bool
 TY_BUILTIN_RAW(thread_trylock)
 {
-        ASSERT_ARGC("thread.tryLock()", 1);
+        ASSERT_ARGC("thread.try-lock()", 1);
 
         bool ok;
         Value lock = ARGx(0, VALUE_PTR);
@@ -5267,11 +5267,11 @@ TY_BUILTIN_RAW(thread_kill)
         return BOOLEAN(TyThreadKill(thread, how));
 }
 
-// thread.setName(name: String | Blob | Ptr[Any]) -> nil
-// thread.setName(t: Any, name: String | Blob | Ptr[Any]) -> nil
+// thread.set-name(name: String | Blob | Ptr[Any]) -> nil
+// thread.set-name(t: Any, name: String | Blob | Ptr[Any]) -> nil
 TY_BUILTIN_RAW(thread_setname)
 {
-        char *_name__ = "thread.setName()";
+        char *_name__ = "thread.set-name()";
 
 #if defined(__APPLE__)
         CHECK_ARGC(1);
@@ -5280,7 +5280,7 @@ TY_BUILTIN_RAW(thread_setname)
 #endif
 
 #ifdef _WIN32
-        NOT_ON_WINDOWS("thread.setName()");
+        NOT_ON_WINDOWS("thread.set-name()");
 #else
         TyThread thread;
         Value name;
@@ -5304,13 +5304,13 @@ TY_BUILTIN_RAW(thread_setname)
 #endif
 }
 
-// thread.getName(t: Any = nil) -> String | nil
+// thread.get-name(t: Any = nil) -> String | nil
 TY_BUILTIN_RAW(thread_getname)
 {
-        ASSERT_ARGC("thread.getName()", 0, 1);
+        ASSERT_ARGC("thread.get-name()", 0, 1);
 
 #ifdef _WIN32
-        NOT_ON_WINDOWS("thread.getName()");
+        NOT_ON_WINDOWS("thread.get-name()");
 #else
         TyThread thread;
         if (argc == 1 && ARG(0).type != VALUE_NIL) {
@@ -5445,7 +5445,7 @@ TY_BUILTIN_RAW(thread_atomic_store)
         return INTEGER(val);
 }
 
-// thread.trySwap(atomic: Ptr[Any], old: Int, new: Int) -> Ok[Int] | Err[Int]
+// thread.try-swap(atomic: Ptr[Any], old: Int, new: Int) -> Ok[Int] | Err[Int]
 TY_BUILTIN_RAW(thread_atomic_cmpxchg)
 {
         ASSERT_ARGC("thread.try-swap()", 3);
@@ -5486,10 +5486,10 @@ TY_BUILTIN_RAW(thread_atomic_swap)
         );
 }
 
-// thread.fetchAdd(atomic: Ptr[Any], x: Int) -> Int
+// thread.fetch-add(atomic: Ptr[Any], x: Int) -> Int
 TY_BUILTIN_RAW(thread_atomic_fetch_add)
 {
-        ASSERT_ARGC("thread.fetchAdd()", 2);
+        ASSERT_ARGC("thread.fetch-add()", 2);
 
         TyAtomicInt *atomic = PTR_ARG(0);
         imax            val = INT_ARG(1);
@@ -5503,10 +5503,10 @@ TY_BUILTIN_RAW(thread_atomic_fetch_add)
         );
 }
 
-// thread.fetchSub(atomic: Ptr[Any], x: Int) -> Int
+// thread.fetch-sub(atomic: Ptr[Any], x: Int) -> Int
 TY_BUILTIN_RAW(thread_atomic_fetch_sub)
 {
-        ASSERT_ARGC("thread.fetchSub()", 2);
+        ASSERT_ARGC("thread.fetch-sub()", 2);
 
         TyAtomicInt *atomic = PTR_ARG(0);
         imax            val = INT_ARG(1);
@@ -8272,7 +8272,7 @@ TY_BUILTIN_RAW(os_ttyname)
         return vSsz(name);
 }
 
-// os.terminalSize(fd: ?Int) -> {rows: Int, cols: Int} | nil
+// os.terminal-size(fd: ?Int) -> {rows: Int, cols: Int} | nil
 TY_BUILTIN_RAW(os_terminal_size)
 {
         ASSERT_ARGC("os.terminal-size()", 0, 1);
@@ -9263,10 +9263,10 @@ TY_BUILTIN_RAW(stdio_fgets)
         return s;
 }
 
-// stdio.readSigned(fp: ?Ptr[Any], size: Int = 4) -> Int
+// stdio.read-signed(fp: ?Ptr[Any], size: Int = 4) -> Int
 TY_BUILTIN_RAW(stdio_read_signed)
 {
-        ASSERT_ARGC("stdio.readSigned()", 1, 2);
+        ASSERT_ARGC("stdio.read-signed()", 1, 2);
 
         FILE *fp = ARGx(0, VALUE_PTR).ptr;
         int size = (argc == 2) ? INT_ARG(1) : sizeof (int);
@@ -9290,11 +9290,11 @@ TY_BUILTIN_RAW(stdio_read_signed)
         }
 }
 
-// stdio.writeSigned(fp: ?Ptr[Any], x: Int) -> Bool
-// stdio.writeSigned(fp: ?Ptr[Any], size: Int, x: Int) -> Bool
+// stdio.write-signed(fp: ?Ptr[Any], x: Int) -> Bool
+// stdio.write-signed(fp: ?Ptr[Any], size: Int, x: Int) -> Bool
 TY_BUILTIN_RAW(stdio_write_signed)
 {
-        ASSERT_ARGC("stdio.writeSigned()", 2, 3);
+        ASSERT_ARGC("stdio.write-signed()", 2, 3);
 
         FILE *fp = ARGx(0, VALUE_PTR).ptr;
         int size = (argc == 3) ? INT_ARG(1) : sizeof (int);
@@ -9317,10 +9317,10 @@ TY_BUILTIN_RAW(stdio_write_signed)
         return BOOLEAN(n == 1);
 }
 
-// stdio.readUnsigned(fp: ?Ptr[Any], size: Int = 4) -> Int
+// stdio.read-unsigned(fp: ?Ptr[Any], size: Int = 4) -> Int
 TY_BUILTIN_RAW(stdio_read_unsigned)
 {
-        ASSERT_ARGC("stdio.readUnsigned()", 1, 2);
+        ASSERT_ARGC("stdio.read-unsigned()", 1, 2);
 
         FILE *fp = ARGx(0, VALUE_PTR).ptr;
         int size = (argc == 2) ? INT_ARG(1) : sizeof (int);
@@ -9334,11 +9334,11 @@ TY_BUILTIN_RAW(stdio_read_unsigned)
         }
 }
 
-// stdio.writeUnsigned(fp: ?Ptr[Any], x: Int) -> Bool
-// stdio.writeUnsigned(fp: ?Ptr[Any], size: Int, x: Int) -> Bool
+// stdio.write-unsigned(fp: ?Ptr[Any], x: Int) -> Bool
+// stdio.write-unsigned(fp: ?Ptr[Any], size: Int, x: Int) -> Bool
 TY_BUILTIN_RAW(stdio_write_unsigned)
 {
-        ASSERT_ARGC("stdio.writeUnsigned()", 2, 3);
+        ASSERT_ARGC("stdio.write-unsigned()", 2, 3);
 
         FILE *fp = ARGx(0, VALUE_PTR).ptr;
         int size = (argc == 3) ? INT_ARG(1) : sizeof (int);
@@ -9361,10 +9361,10 @@ TY_BUILTIN_RAW(stdio_write_unsigned)
         return BOOLEAN(n == 1);
 }
 
-// stdio.readDouble(fp: ?Ptr[Any]) -> Float
+// stdio.read-double(fp: ?Ptr[Any]) -> Float
 TY_BUILTIN_RAW(stdio_read_double)
 {
-        ASSERT_ARGC("stdio.readDouble()", 1);
+        ASSERT_ARGC("stdio.read-double()", 1);
 
         FILE *fp = ARGx(0, VALUE_PTR).ptr;
         double x;
@@ -9380,10 +9380,10 @@ TY_BUILTIN_RAW(stdio_read_double)
         }
 }
 
-// stdio.readFloat(fp: ?Ptr[Any]) -> Float
+// stdio.read-float(fp: ?Ptr[Any]) -> Float
 TY_BUILTIN_RAW(stdio_read_float)
 {
-        ASSERT_ARGC("stdio.readFloat()", 1);
+        ASSERT_ARGC("stdio.read-float()", 1);
 
         FILE *fp = ARGx(0, VALUE_PTR).ptr;
         float x;
@@ -9399,10 +9399,10 @@ TY_BUILTIN_RAW(stdio_read_float)
         }
 }
 
-// stdio.writeFloat(fp: ?Ptr[Any], x: Float) -> Bool
+// stdio.write-float(fp: ?Ptr[Any], x: Float) -> Bool
 TY_BUILTIN_RAW(stdio_write_float)
 {
-        ASSERT_ARGC("stdio.writeFloat()", 2);
+        ASSERT_ARGC("stdio.write-float()", 2);
 
         FILE *fp = PTR_ARG(0);
         float x = FLOAT_ARG(1);
@@ -9414,10 +9414,10 @@ TY_BUILTIN_RAW(stdio_write_float)
         return BOOLEAN(n > 0);
 }
 
-// stdio.writeDouble(fp: ?Ptr[Any], x: Float) -> Bool
+// stdio.write-double(fp: ?Ptr[Any], x: Float) -> Bool
 TY_BUILTIN_RAW(stdio_write_double)
 {
-        ASSERT_ARGC("stdio.writeDouble()", 2);
+        ASSERT_ARGC("stdio.write-double()", 2);
 
         FILE *fp = PTR_ARG(0);
         double x = FLOAT_ARG(1);
@@ -9715,10 +9715,10 @@ TY_BUILTIN_RAW(object)
         return obj;
 }
 
-// bindMethod(f: Any, x: Any) -> _
+// bind-method(f: Any, x: Any) -> _
 TY_BUILTIN_RAW(bind)
 {
-        ASSERT_ARGC("bindMethod()", 2);
+        ASSERT_ARGC("bind-method()", 2);
 
         Value f = ARG(0);
         Value x = ARG(1);
@@ -9744,10 +9744,10 @@ TY_BUILTIN_RAW(bind)
         return f;
 }
 
-// docRef(f: Any) -> _
+// doc-ref(f: Any) -> _
 TY_BUILTIN_RAW(doc_ref)
 {
-        ASSERT_ARGC("docRef()", 1);
+        ASSERT_ARGC("doc-ref()", 1);
 
         Value f = ARG(0);
 
@@ -9760,10 +9760,10 @@ TY_BUILTIN_RAW(doc_ref)
         }
 }
 
-// unbindMethod[T](f: T) -> T | Function
+// unbind-method[T](f: T) -> T | Function
 TY_BUILTIN_RAW(unbind)
 {
-        ASSERT_ARGC("unbindMethod()", 1);
+        ASSERT_ARGC("unbind-method()", 1);
 
         Value f = ARG(0);
 
@@ -9774,10 +9774,10 @@ TY_BUILTIN_RAW(unbind)
         }
 }
 
-// defineMethod(cls: Class, name: String, f: Function) -> nil
+// define-method(cls: Class, name: String, f: Function) -> nil
 TY_BUILTIN_RAW(define_method)
 {
-        ASSERT_ARGC("defineMethod()", 3);
+        ASSERT_ARGC("define-method()", 3);
 
         Value class = ARGx(0, VALUE_CLASS);
         Value name = ARGx(1, VALUE_STRING);
@@ -9946,7 +9946,7 @@ TY_BUILTIN_RAW(type)
         return (c > CLASS_TOP) ? CLASS(c) : NIL;
 }
 
-// classOf(x: Any) -> Class | nil
+// class-of(x: Any) -> Class | nil
 TY_BUILTIN_RAW(class_of)
 {
         ASSERT_ARGC("class-of()", 1);
@@ -10037,7 +10037,7 @@ TY_BUILTIN_RAW(member)
         }
 }
 
-// setFinalizer(*args: Any) -> nil
+// set-finalizer(*args: Any) -> nil
 TY_BUILTIN_RAW(finalizer)
 {
         return NIL;
@@ -10129,7 +10129,7 @@ OwnedCStr(Ty *ty, char const *s, usize n)
         return new;
 }
 
-// setDoc[T](x: T, name: ?String, proto: ?String, doc: ?String) -> T
+// set-doc[T](x: T, name: ?String, proto: ?String, doc: ?String) -> T
 TY_BUILTIN_RAW(set_doc)
 {
         ASSERT_ARGC("set-doc()", 1);
@@ -10296,14 +10296,14 @@ TY_BUILTIN_RAW(ty_gc_stats)
                 "parallel",  INTEGER(xS(parallel)),
                 "allocated", INTEGER(xS(allocated) + max(0, MemoryUsed)),
                 "pause",     REAL(xS(pause)     / 1.0e9),
-                "pauseMax",  REAL(xS(pause_max) / 1.0e9),
+                "pause-max", REAL(xS(pause_max) / 1.0e9),
                 "prep",      REAL(xS(prep)      / 1.0e9),
                 "mark",      REAL(xS(mark)      / 1.0e9),
                 "sweep",     REAL(xS(sweep)     / 1.0e9),
                 "heap",      INTEGER(GCHeap(ty->group)),
-                "heapMax",   INTEGER(xS(heap_max)),
+                "heap-max",  INTEGER(xS(heap_max)),
                 "live",      INTEGER(ty->group->GCLive),
-                "liveMax",   INTEGER(xS(live_max)),
+                "live-max",  INTEGER(xS(live_max)),
                 "limit",     INTEGER(MemoryLimit)
         );
 /* ------------------------------------------------------------------------- */
@@ -10487,7 +10487,7 @@ test_site(Ty *ty, TyTest const *test, usize n)
                 "ident",       vSsz(def->target->identifier),
                 "line",        INTEGER(LocLine(start) + 1),
                 "col",         INTEGER(LocCol(start) + 1),
-                "endLine",     INTEGER(LocLine(last->end) + 1),
+                "end-line",    INTEGER(LocLine(last->end) + 1),
                 "doc",         (doc == NULL) ? NIL : vSsz(doc),
                 "params",      ARRAY(params),
                 "required",    INTEGER(required),
@@ -10498,7 +10498,7 @@ test_site(Ty *ty, TyTest const *test, usize n)
         );
 }
 
-// ty.tests() -> prelude.Array[{module: prelude.String, file: prelude.String | nil, scopes: prelude.Array[prelude.String], name: prelude.String, ident: prelude.String, line: prelude.Int, col: prelude.Int, endLine: prelude.Int, doc: prelude.String | nil, params: prelude.Array[prelude.String], required: prelude.Int, generator?: prelude.Bool, public?: prelude.Bool, overloaded?: prelude.Bool, func: _}]
+// ty.tests() -> prelude.Array[{module: prelude.String, file: prelude.String | nil, scopes: prelude.Array[prelude.String], name: prelude.String, ident: prelude.String, line: prelude.Int, col: prelude.Int, end-line: prelude.Int, doc: prelude.String | nil, params: prelude.Array[prelude.String], required: prelude.Int, generator?: prelude.Bool, public?: prelude.Bool, overloaded?: prelude.Bool, func: _}]
 TY_BUILTIN_RAW(ty_tests)
 {
         ASSERT_ARGC("ty.tests()", 0);
@@ -10580,9 +10580,9 @@ trace_frame(Ty *ty, Expr const *e)
         }
 
         if (func != NULL && cls != NULL) {
-                name = vSsz(afmt("%s.%s", cls, KebabName(ty, func)));
+                name = vSsz(afmt("%s.%s", cls, func));
         } else if (func != NULL) {
-                name = vSsz(KebabName(ty, func));
+                name = vSsz(func);
         }
 
         if (LocS(e->start) != NULL) {
@@ -11368,18 +11368,18 @@ ClassSummary(Ty *ty, T2Type t0, ClassDefinition *def)
         Value doc = (def->doc != NULL) ? vSsz(def->doc) : NIL;
 
         Value info = vTn(
-                "name",    vSsz(def->name),
-                "doc",     doc,
-                "params",  ARRAY(params),
-                "super",   super,
-                "traits",  ARRAY(traits),
-                "fields",  ARRAY(fields),
-                "methods", ARRAY(methods),
-                "getters", ARRAY(getters),
-                "setters", ARRAY(setters),
-                "staticMethods", ARRAY(s_methods),
-                "staticGetters", ARRAY(s_getters),
-                "staticSetters", ARRAY(s_setters)
+                "name",           vSsz(def->name),
+                "doc",            doc,
+                "params",         ARRAY(params),
+                "super",          super,
+                "traits",         ARRAY(traits),
+                "fields",         ARRAY(fields),
+                "methods",        ARRAY(methods),
+                "getters",        ARRAY(getters),
+                "setters",        ARRAY(setters),
+                "static-methods", ARRAY(s_methods),
+                "static-getters", ARRAY(s_getters),
+                "static-setters", ARRAY(s_setters)
         );
 
         GC_RESUME();
@@ -12469,10 +12469,10 @@ TY_BUILTIN_RAW(ty_definition)
         return CToTyStmt(ty, class_get(ty, ARGx(0, VALUE_CLASS).class)->def);
 }
 
-// ty.copySource[T](from: prelude.Any, to: T) -> T
+// ty.copy-source[T](from: prelude.Any, to: T) -> T
 TY_BUILTIN_RAW(ty_copy_source)
 {
-        ASSERT_ARGC("ty.copySource()", 2);
+        ASSERT_ARGC("ty.copy-source()", 2);
 
         Value from = ARG(0);
         Value to = ARG(1);
@@ -12523,10 +12523,10 @@ BuiltinSource(Ty *ty, Value const *f)
         return (text != NULL) ? SourceRecord(ty, text, file, line) : NIL;
 }
 
-// ty.methodSource(cls: prelude.Class, name: prelude.String) -> {start: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, end: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, file: prelude.String | nil, mod: Module | nil, prog: prelude.String, src: prelude.String} | nil
+// ty.method-source(cls: prelude.Class, name: prelude.String) -> {start: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, end: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, file: prelude.String | nil, mod: Module | nil, prog: prelude.String, src: prelude.String} | nil
 TY_BUILTIN_RAW(ty_method_source)
 {
-        ASSERT_ARGC("ty.methodSource()", 2);
+        ASSERT_ARGC("ty.method-source()", 2);
 
         char const *file;
         int line;
@@ -12601,11 +12601,11 @@ TY_BUILTIN_RAW(ty_operators)
         return ARRAY(defs);
 }
 
-// ty.getSource(x: prelude.Any) -> {start: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, end: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, file: prelude.String | nil, mod: Module | nil, prog: prelude.String, src: prelude.String}
+// ty.get-source(x: prelude.Any) -> {start: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, end: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, file: prelude.String | nil, mod: Module | nil, prog: prelude.String, src: prelude.String}
 // ty.src(x: prelude.Any) -> {start: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, end: {line: prelude.Int, col: prelude.Int, byte: prelude.Int}, file: prelude.String | nil, mod: Module | nil, prog: prelude.String, src: prelude.String}
 TY_BUILTIN_RAW(ty_get_source)
 {
-        ASSERT_ARGC("ty.getSource()", 1);
+        ASSERT_ARGC("ty.get-source()", 1);
 
         Value expr = ARG(0);
         Expr *src = source_lookup(ty, expr.src);
@@ -12642,10 +12642,10 @@ TY_BUILTIN_RAW(ty_get_source)
         return result;
 }
 
-// ty.stripSource[T](x: T) -> T
+// ty.strip-source[T](x: T) -> T
 TY_BUILTIN_RAW(ty_strip_source)
 {
-        ASSERT_ARGC("ty.stripSource()", 1);
+        ASSERT_ARGC("ty.strip-source()", 1);
 
         Value e = ARG(0);
         e.src = 0;
@@ -12653,12 +12653,12 @@ TY_BUILTIN_RAW(ty_strip_source)
         return e;
 }
 
-// ty/lex.state(noSync: Bool = false) -> {source: String, position: {line: Int, col: Int, byte: Int}, context: Int, keepComments: Bool, keepNewline: Bool, blankLine: Bool}
+// ty/lex.state(no-sync: Bool = false) -> {source: String, position: {line: Int, col: Int, byte: Int}, context: Int, keep-comments: Bool, keep-newline: Bool, blank-line: Bool}
 TY_BUILTIN_RAW(lex_state)
 {
         ASSERT_ARGC("ty.lex.state()", 0);
 
-        Value *sync = NAMED("noSync");
+        Value *sync = NAMED("no-sync");
         LexState st;
 
         if (sync == NULL || !value_truthy(ty, sync)) {
@@ -12668,12 +12668,12 @@ TY_BUILTIN_RAW(lex_state)
         lex_save(ty, &st);
 
         return vTn(
-                "source",       xSs(st.start, st.end - st.start),
-                "position",     make_location(ty, &st.loc),
-                "context",      INTEGER(st.ctx),
-                "keepComments", BOOLEAN(st.keep_comments),
-                "keepNewline",  BOOLEAN(st.need_nl),
-                "blankLine",    BOOLEAN(st.blank_line)
+                "source",        xSs(st.start, st.end - st.start),
+                "position",      make_location(ty, &st.loc),
+                "context",       INTEGER(st.ctx),
+                "keep-comments", BOOLEAN(st.keep_comments),
+                "keep-newline",  BOOLEAN(st.need_nl),
+                "blank-line",    BOOLEAN(st.blank_line)
         );
 }
 
@@ -13055,10 +13055,10 @@ TY_BUILTIN_RAW(ptr_untyped)
         return GCPTR(ptr.ptr, ptr.gcptr);
 }
 
-// ptr.fromInt(addr: Int) -> Ptr[Any]
+// ptr.from-int(addr: Int) -> Ptr[Any]
 TY_BUILTIN_RAW(ptr_from_int)
 {
-        ASSERT_ARGC("ptr.fromInt()", 1);
+        ASSERT_ARGC("ptr.from-int()", 1);
         return PTR((void *)(uptr)INT_ARG(0));
 }
 

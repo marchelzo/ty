@@ -927,12 +927,9 @@ fn hole-name(text: String, i: Int) -> (String, Int) {
     let n = text.size()
     while j < n {
         let c = text.bslice(j, 1)
-        if ident-char?(c) {
+        if ident-char?(c) || (c == '-' && j > i && j + 1 < n && ident-char?(text.bslice(j + 1, 1))) {
             out.push(c)
             j += 1
-        } else if c == '-' && j > i && j + 1 < n && ident-char?(text.bslice(j + 1, 1)) {
-            out.push(text.bslice(j + 1, 1).upper())
-            j += 2
         } else {
             break
         }

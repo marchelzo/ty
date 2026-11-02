@@ -3816,7 +3816,7 @@ SuperMember(Ty *ty, Value *f, int class, i32 z, char const *kind)
                         TERM(39),
                         kind,
                         TERM(34),
-                        KebabName(ty, M_NAME(z)),
+                        M_NAME(z),
                         TERM(39)
                 );
         }
@@ -3863,16 +3863,15 @@ HasMember(Ty *ty, Value const *val, i32 id)
 inline static noreturn void
 BadFieldAccess(Ty *ty, Value const *val, i32 z)
 {
-        char const *name  = M_NAME(z);
-        char const *kebab = KebabName(ty, name);
+        char const *name = M_NAME(z);
         usize n = strlen(name);
-        int   w = (int)strlen(kebab) - 1;
+        int   w = (int)n - 1;
         char hint[512] = "";
 
         if (n > 1 && name[n - 1] == '!') {
                 InternEntry *alt = intern_get_n(&xD.members, name, n - 1);
                 if (alt->id >= 0 && HasMember(ty, val, alt->id)) {
-                        snprintf(hint, sizeof hint, "; to unwrap `%.*s`, write `(….%.*s)!`", w, kebab, w, kebab);
+                        snprintf(hint, sizeof hint, "; to unwrap `%.*s`, write `(….%.*s)!`", w, name, w, name);
                 }
         }
 
@@ -3880,7 +3879,7 @@ BadFieldAccess(Ty *ty, Value const *val, i32 z)
                 "attempt to access non-existent %s %s'%s'%s of %s%s%s%s",
                 (val->type == VALUE_TUPLE) ? "field" : "member",
                 TERM(34),
-                kebab,
+                name,
                 TERM(39),
                 TERM(97),
                 VSC(val),
@@ -5536,7 +5535,7 @@ method_hint(Ty *ty, Value const *v, int i)
         for (int k = 0; k < nalts; ++k) {
                 int alt = M_ID(alts[k]);
                 if (responds_to(ty, v, alt)) {
-                        return afmt("\n\n  hint: did you mean `%s`?", KebabName(ty, M_NAME(alt)));
+                        return afmt("\n\n  hint: did you mean `%s`?", M_NAME(alt));
                 }
         }
 
@@ -5823,7 +5822,7 @@ QuietFailure:
                 return false;
         } else {
                 char const *shown = VSC(&value);
-                zP("call to non-existent method '%s' on %s%s", KebabName(ty, M_NAME(i)), shown, method_hint(ty, &value, i));
+                zP("call to non-existent method '%s' on %s%s", M_NAME(i), shown, method_hint(ty, &value, i));
         }
 }
 

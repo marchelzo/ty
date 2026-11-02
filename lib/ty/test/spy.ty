@@ -1,4 +1,3 @@
-import ty.test.core (kebab-name)
 import ty.test.patch (Patch, patch-method)
 
 pub class Call {
@@ -15,7 +14,7 @@ pub class Call {
     }
 
     __str__() -> String {
-        let named = ["{kebab-name(k)}: {show(v)}" for k, v in kwargs]
+        let named = ["{k}: {show(v)}" for k, v in kwargs]
         "({[*args.map(show), *named].join(', ')})"
     }
 }
@@ -164,7 +163,7 @@ pub class Spy {
 
 fn name-of(f: Any) -> String {
     match f {
-        g: Function => kebab-name(g.__name__),
+        g: Function => g.__name__,
         _           => 'spy',
     }
 }

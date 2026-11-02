@@ -85,7 +85,7 @@ pub fn nested-namespace-sites() {
     let [adds, helper] = sites-in('my-group')
     assert(adds.scopes == ['my-group'])
     assert(adds.name == 'adds-up')
-    assert(adds.ident == 'addsUp')
+    assert(adds.ident == 'adds-up')
     assert(adds.public?)
     assert(adds.line == adds.func())
     assert(adds.end-line == adds.line + 2)

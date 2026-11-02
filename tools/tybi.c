@@ -993,25 +993,6 @@ scan_methods(char const *file)
         free(src);
 }
 
-static char *
-camel(char const *s, char const *e)
-{
-        Buf b = {0};
-
-        bputs(&b, "");
-
-        for (char const *c = s; c < e; ++c) {
-                if (*c == '-' && c + 1 < e && isalnum((unsigned char)c[1])) {
-                        c += 1;
-                        bputc(&b, toupper((unsigned char)*c));
-                } else {
-                        bputc(&b, *c);
-                }
-        }
-
-        return b.s;
-}
-
 static bool
 head_split(char const *line, char **module, char **name, char const **rest)
 {
@@ -1034,10 +1015,10 @@ head_split(char const *line, char **module, char **name, char const **rest)
 
         if (dot == NULL) {
                 *module = NULL;
-                *name   = camel(line, p);
+                *name   = xstrndup(line, p - line);
         } else {
                 *module = xstrndup(line, dot - line);
-                *name   = camel(dot + 1, p);
+                *name   = xstrndup(dot + 1, p - dot - 1);
         }
 
         *rest = p;

@@ -44,10 +44,10 @@ fn error-of(f: () -> Any) -> String | nil {
     nil
 }
 
-defineMethod(Plain, 'implicit', unbindMethod(Donor().implicit))
-defineMethod(Plain, 'explicit', unbindMethod(Donor().explicit))
-defineMethod(Plain, 'implicitcall', unbindMethod(Donor().implicitcall))
-defineMethod(Ghost, 'peek', unbindMethod(Seer().peek))
+define-method(Plain, 'implicit', unbind-method(Donor().implicit))
+define-method(Plain, 'explicit', unbind-method(Donor().explicit))
+define-method(Plain, 'implicitcall', unbind-method(Donor().implicitcall))
+define-method(Ghost, 'peek', unbind-method(Seer().peek))
 
 pub fn implicit-self-missing-member-raises() {
     let p: _ = Plain()

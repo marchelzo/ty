@@ -504,13 +504,13 @@ fn entry-fits?(entry, value) {
 }
 
 fn bindings(table, value) {
-    table.entries.items().flatMap(|(k, entry)| -> entry-bindings(entry, value[k]))
+    table.entries.items().flat-map(|(k, entry)| -> entry-bindings(entry, value[k]))
 }
 
 fn entry-bindings(entry, value) {
     match entry {
         t: Table   => bindings(t, value),
-        Tables(ts) => ts.zip(value).flatMap(|(t, v)| -> bindings(t, v)),
+        Tables(ts) => ts.zip(value).flat-map(|(t, v)| -> bindings(t, v)),
         n: Node    => [(n, value)],
     }
 }

@@ -80,7 +80,7 @@ pub fn run() {
     host.connect(input, output)
     os.signal(os.SIGUSR2, interrupt)
     send(output, {type: 'ready', version: 1})
-    while let $line = input.nextLine() {
+    while let $line = input.next-line() {
         match json.parse(line) {
             {type: 'reply', *} => (),
             _                  => send(output, evaluate(repl, json.parse(Request, line)))

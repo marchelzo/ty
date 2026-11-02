@@ -388,7 +388,7 @@ pub fn space-between-spans-the-row() {
 
 class PadXApp < ink.Component {
     render() -> ink.Node {
-        <ink.Box paddingX=2><ink.Text>x</ink.Text></ink.Box>
+        <ink.Box padding-x=2><ink.Text>x</ink.Text></ink.Box>
     }
 }
 

@@ -62,10 +62,10 @@ pub fn chars-are-grapheme-clusters() {
     assert("а́".chars() == ["а́"])
     assert('👍🏽👨‍👩‍👧'.chars() == ['👍🏽', '👨‍👩‍👧'])
     assert("a\r\nb".chars() == ['a', "\r\n", 'b'])
-    assert('1️⃣👍🏽'.charCount() == 2)
+    assert('1️⃣👍🏽'.char-count() == 2)
     for SAMPLES[;4] {
         assert(it.chars().map(&width).sum() == it.width(), it)
-        assert(#it.chars() == it.charCount(), it)
+        assert(#it.chars() == it.char-count(), it)
     }
 }
 

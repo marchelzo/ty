@@ -268,7 +268,7 @@ pub class Tally {
         let sig    = render.signal-name(st['signal'])
         match get-str(st, 'kind') {
             'exit' and r.rc != nil && code != r.rc => do {
-                "process exited {code} after reporting {r.rc} (onExit handler?)"
+                "process exited {code} after reporting {r.rc} (on-exit handler?)"
             },
             'exit' and quiet? && code != 0 => "exited {code} before reporting results",
             'timeout' and phase in ['load', 'teardown'] => "{phase} timeout",

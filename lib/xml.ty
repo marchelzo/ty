@@ -2206,8 +2206,8 @@ pub class Schema {
             errors.push(c.str(msg))
         }
 
-        defer c.freeClosure(onWarn)
-        defer c.freeClosure(onError)
+        defer c.free-closure(onWarn)
+        defer c.free-closure(onError)
 
         xmlSchemaSetValidErrors(ctx, onError, onWarn, nil)
 

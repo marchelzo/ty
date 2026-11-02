@@ -38,7 +38,7 @@ class PaddingApp < ink.Component {
 
 class BorderApp < ink.Component {
     render() -> ink.Node {
-        <ink.Box borderStyle="round">
+        <ink.Box border-style="round">
             <ink.Text>hi</ink.Text>
         </ink.Box>
     }
@@ -97,7 +97,7 @@ class ClipApp < ink.Component {
 
 class MarginApp < ink.Component {
     render() -> ink.Node {
-        <ink.Box marginX=2 marginY=1 borderStyle="round">
+        <ink.Box margin-x=2 margin-y=1 border-style="round">
             <ink.Text>m</ink.Text>
         </ink.Box>
     }
@@ -140,7 +140,7 @@ class BorderedThemeBackgroundApp < ink.Component {
 
 class SelectedBoxApp < ink.Component {
     render() -> ink.Node {
-        <ink.Box direction="row" selected=true paddingX=1>
+        <ink.Box direction="row" selected=true padding-x=1>
             <ink.Text style="danger">danger</ink.Text>
             <ink.Badge color="success">ok</ink.Badge>
         </ink.Box>

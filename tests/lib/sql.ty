@@ -79,7 +79,7 @@ class Event {
 
     validate() {
         if end-date <= start-date {
-            errors['endDate'] = [
+            errors['end-date'] = [
                 'must be after start date'
             ]
         }
@@ -961,7 +961,7 @@ pub fn test-cross-field-validation() {
         end-date=PlainDate(2026, 3, 19)
     )
     assert(!e.valid?())
-    assert('endDate' in e.errors)
+    assert('end-date' in e.errors)
 }
 
 pub fn test-cross-field-valid() {
@@ -984,7 +984,7 @@ pub fn test-cross-field-blocks-insert() {
         ).insert()
     } catch e: ValidationError {
         threw? = true
-        assert('endDate' in e.errors)
+        assert('end-date' in e.errors)
     }
     assert(threw?)
     assert(Event.count() == 0)

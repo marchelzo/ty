@@ -446,7 +446,7 @@ C! raylib function OpenURL(c.ptr /* url */) -> c.void                           
 
 // NOTE: Following functions implemented in module [utils]
 //------------------------------------------------------------------
-pub LogTrace = c.wrapVar(raylib, 'TraceLog', 2, c.int, c.int, c.ptr)                        // Show trace log messages (LOG_DEBUG, LOG_INFO, LOG_WARNING, LOG_ERROR...)
+pub LogTrace = c.wrap-var(raylib, 'TraceLog', 2, c.int, c.int, c.ptr)                        // Show trace log messages (LOG_DEBUG, LOG_INFO, LOG_WARNING, LOG_ERROR...)
 C! raylib function SetTraceLogLevel(c.int /* logLevel */) -> c.void                         // Set the current threshold (minimum) log level
 C! raylib function MemAlloc(c.uint /* size */) -> c.ptr                          // Internal memory allocator
 C! raylib function MemRealloc(c.ptr /* void *ptr */, c.uint /* size */) -> c.ptr             // Internal memory reallocator

@@ -5,7 +5,7 @@ ty --test  seed 48213  jobs 2  jit on  darwin/aarch64
  tests/delta.ty ............................... error: load timeout  1.00s
  tests/empty.ty ............................... no tests  80.00ms
  tests/gamma.ty ............ 1 passed  1 timed out  1 exited  2 respawns  3.20s
- tests/on_exit.ty ... error: process exited 1 after reporting 0 (onExit handler?)  1 passed  70.00ms
+ tests/on_exit.ty ... error: process exited 1 after reporting 0 (on-exit handler?)  1 passed  70.00ms
  tests/skipme.ty .............................. skipped: Apple-only APIs
 
 FAIL tests/beta.ty::fails-here (9.00ms)
@@ -41,7 +41,7 @@ ERROR tests/delta.ty
     loading fixtures...
 
 ERROR tests/on_exit.ty
-  tests/on_exit.ty: error: process exited 1 after reporting 0 (onExit handler?)
+  tests/on_exit.ty: error: process exited 1 after reporting 0 (on-exit handler?)
   worker stderr:
     onExit: cleanup failed
 

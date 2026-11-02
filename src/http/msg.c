@@ -308,7 +308,7 @@ MsgSetup(Ty *ty, Value request, Value headers, Value v10, Value v11, Value v20)
 void
 MsgSetupClient(Ty *ty, Value response, Value event)
 {
-        static char const *const rs[] = { "statusCode", "reason", "httpVersion", "headers" };
+        static char const *const rs[] = { "status-code", "reason", "http-version", "headers" };
         static char const *const ev[] = { "event", "data", "id", "retry" };
 
         class_ctor(ty, response.class);

@@ -125,7 +125,7 @@ pub fn jit-inline-leaf-methods-and-operators() {
         assert(inline-score-add(left, right) == 13)
     }
 
-    defineMethod(InlinePoint, 'get', inline-replacement)
+    define-method(InlinePoint, 'get', inline-replacement)
 
     for ..1000 {
         assert(inline-point-get(point) == 99)

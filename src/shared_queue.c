@@ -563,19 +563,19 @@ shared_queue_to_array(Ty *ty, Value *self, int argc, Value *kwargs)
 
 DEFINE_METHOD_TABLE(
         shared_queue,
-        { .name = "clear",    .func = shared_queue_clear      },
-        { .name = "close",    .func = shared_queue_close      },
-        { .name = "empty?",   .func = shared_queue_empty      },
-        { .name = "len",      .func = shared_queue_len        },
-        { .name = "open?",    .func = shared_queue_open       },
-        { .name = "peek",     .func = shared_queue_peek       },
-        { .name = "put",      .func = shared_queue_put        },
-        { .name = "putAll",   .func = shared_queue_put_all    },
-        { .name = "take",     .func = shared_queue_take       },
-        { .name = "takeUpTo", .func = shared_queue_take_up_to },
-        { .name = "toArray",  .func = shared_queue_to_array   },
-        { .name = "tryPeek",  .func = shared_queue_try_peek   },
-        { .name = "tryTake",  .func = shared_queue_try_take   }
+        { .name = "clear",      .func = shared_queue_clear      },
+        { .name = "close",      .func = shared_queue_close      },
+        { .name = "empty?",     .func = shared_queue_empty      },
+        { .name = "len",        .func = shared_queue_len        },
+        { .name = "open?",      .func = shared_queue_open       },
+        { .name = "peek",       .func = shared_queue_peek       },
+        { .name = "put",        .func = shared_queue_put        },
+        { .name = "put-all",    .func = shared_queue_put_all    },
+        { .name = "take",       .func = shared_queue_take       },
+        { .name = "take-up-to", .func = shared_queue_take_up_to },
+        { .name = "to-array",   .func = shared_queue_to_array   },
+        { .name = "try-peek",   .func = shared_queue_try_peek   },
+        { .name = "try-take",   .func = shared_queue_try_take   }
 );
 
 DEFINE_METHOD_LOOKUP(shared_queue);

@@ -32,14 +32,14 @@ pub fn test-reverse-bounds() {
 
 pub fn test-groups-of-exact() {
     let a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    let g = a.groupsOf(5, false)
+    let g = a.groups-of(5, false)
     assert(#g == 2)
     assert(#g[0] == 5 && g[0][0] == 1)
     assert(#g[1] == 5 && g[1][0] == 6)
-    let h = [1, 2, 3, 4, 5, 6, 7].groupsOf(3)
+    let h = [1, 2, 3, 4, 5, 6, 7].groups-of(3)
     assert(#h == 3)
     assert(#h[2] == 1 && h[2][0] == 7)
-    let xs = [1, 2, 3, 4, 5, 6, 7].groupsOf(3, false)
+    let xs = [1, 2, 3, 4, 5, 6, 7].groups-of(3, false)
     assert(#xs == 2)
 }
 

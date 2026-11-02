@@ -53,7 +53,6 @@ pub fn names-fold-across-spellings() {
     assert(corpus.fold('read-text') == corpus.fold('readText'))
     assert(corpus.fold('read_text') == corpus.fold('ReadText'))
     assert(corpus.fold('_') != corpus.fold('-'))
-    assert(corpus.kebab('copyInto') == 'copy-into')
 }
 
 pub fn harvest-finds-members-sources-and-declarations() {
@@ -139,21 +138,6 @@ pub fn overloads-carry-painted-headers-and-sources() {
 pub fn module-types-keep-their-bounds() {
     let d: _ = Module('os').dict
     assert(types.show(d['rm'].type).contains?('PathLike'))
-}
-
-pub fn identifiers-are-shown-in-kebab-case() {
-    assert(corpus.kebab('readText') == 'read-text')
-    assert(corpus.kebab('isRelativeTo?') == 'is-relative-to?')
-    assert(corpus.kebab('parseHTTPRequest') == 'parseHTTPRequest')
-    assert(corpus.kebab('TempFile') == 'TempFile')
-    assert(corpus.kebab('SDL_Init') == 'SDL_Init')
-    assert(corpus.camel(corpus.kebab('utf8Decode')) == 'utf8Decode')
-
-    let typed = "(?followSymlinks: Bool, x: 'fooBar') -> ty.methodSource"
-    assert(corpus.kebab-text(typed) == "(?follow-symlinks: Bool, x: 'fooBar') -> ty.method-source")
-
-    let painted = "\x1b[38;2;178;153;191mfollowSymlinks\x1b[0m: \x1b[92;1mBool\x1b[0m"
-    assert(chalk.strip(corpus.kebab-text(painted)) == 'follow-symlinks: Bool')
 }
 
 fn plain-markdown?(text: String) -> Bool {

@@ -8,9 +8,9 @@ pub fn len() {
     assert(#'' == 0)
     assert('café'.len() == 4)
     assert('café'.size() == 5)
-    assert('café'.charCount() == 4)
-    assert('abc'.charCount() == 3)
-    assert(''.charCount() == 0)
+    assert('café'.char-count() == 4)
+    assert('abc'.char-count() == 3)
+    assert(''.char-count() == 0)
 }
 
 pub fn indexing() {
@@ -184,15 +184,15 @@ pub fn searchr() {
 }
 
 pub fn search-all() {
-    assert('abcabc'.searchAll('b') == [1, 4])
-    assert('abc'.searchAll('x') == [])
-    assert('aaa'.searchAll('a') == [0, 1, 2])
-    assert('hello world'.searchAll(/\w+/) == [0, 6])
-    assert('abc'.searchAll('a') == [0])
-    assert(''.searchAll('a') == [])
-    assert('abc'.searchAll('abc') == [0])
-    assert('aaa'.searchAll('a') == [0, 1, 2])
-    assert('aaaa'.searchAll('aa') == [0, 2])
+    assert('abcabc'.search-all('b') == [1, 4])
+    assert('abc'.search-all('x') == [])
+    assert('aaa'.search-all('a') == [0, 1, 2])
+    assert('hello world'.search-all(/\w+/) == [0, 6])
+    assert('abc'.search-all('a') == [0])
+    assert(''.search-all('a') == [])
+    assert('abc'.search-all('abc') == [0])
+    assert('aaa'.search-all('a') == [0, 1, 2])
+    assert('aaaa'.search-all('aa') == [0, 2])
 }
 
 pub fn contains() {

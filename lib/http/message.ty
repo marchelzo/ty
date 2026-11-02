@@ -33,10 +33,6 @@ fn key(name: String) -> String {
     c.lower(name)
 }
 
-fn kebab(name: String) -> String {
-    name.sub(/[a-z0-9][A-Z]/, m -> "{m[0]}-{m[1].lower()}")
-}
-
 /// Case-insensitive, multi-valued HTTP headers. Names are stored
 /// lower-cased (HTTP/1 output uses canonical casing); a repeated field is an
 /// Array in `table`.
@@ -153,7 +149,7 @@ pub class Headers {
                     }
                 }
             },
-            r => for k, v in members(r) { set(kebab(k), v) }
+            r => for k, v in members(r) { set(k, v) }
         }
         self
     }

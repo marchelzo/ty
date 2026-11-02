@@ -12,9 +12,7 @@ const pi = 3.14159
 // Public variables (exported by the enclosing module / namespace)
 pub const VERSION = '1.0.0'
 
-// Kebab-case is allowed and treated as equivalent to camelCase
-// so the following declaration is valid and creates a variable
-// named `logLevel` that can be accessed as `log-level`:
+// Identifiers can contain dashes (kebab-case is the convention)
 pub log-level = 'debug'
 
 // Destructuring arrays, tuples, records, and dicts

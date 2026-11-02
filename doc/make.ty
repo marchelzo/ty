@@ -130,7 +130,7 @@ fn highlight-ty(code: String) -> String {
 }
 
 fn run-ty(code: String) -> String | nil {
-    let result = sh('ty -j --color=always -', input: code, combineOutput: true, timeout: 2.5s)
+    let result = sh('ty -j --color=always -', input: code, combine-output: true, timeout: 2.5s)
     (result.fate != Timeout && result.stdout) ? sgr-to-html(result.stdout.comb(/\n$/)) : nil
 }
 

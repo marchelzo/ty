@@ -194,8 +194,8 @@ pub use PngImage = {
     height:      Int,
     size:        Int,
     buffer:      Blob,
-    colorType:   Int,
-    bitDepth:    Int,
+    color-type:  Int,
+    bit-depth:   Int,
     compression: Int,
     filter:      Int,
     interlace:   Int
@@ -244,8 +244,8 @@ pub fn ReadPNG(path: String | Path, fmt: Int = SPNG_FMT_PNG) -> PngImage {
         height,
         size,
         buffer: Blob(c.as_str(buffer, size)),
-        colorType,
-        bitDepth,
+        color-type,
+        bit-depth,
         compression,
         filter,
         interlace

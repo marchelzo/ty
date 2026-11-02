@@ -13,16 +13,16 @@ clap! DocGen {
     body: Bool
 
     /// Emit JSON index and exit
-    emitIndex: Bool
+    emit-index: Bool
 
     /// Cross-module type index JSON file
-    typesFile: String
+    types-file: String
 
     /// Comma-separated list of all modules
     modules: String
 
     /// Search index JSON file
-    searchIndex: String
+    search-index: String
 }
 
 let (opts, _) = DocGen.parse()
@@ -31,16 +31,16 @@ let mod-name  = opts.module
 let d: _      = Module(mod-name).dict
 let mod-obj: _ = Module(mod-name)
 
-let type-index: _ = opts.typesFile
-    ? json.parse(slurp(opts.typesFile))
+let type-index: _ = opts.types-file
+    ? json.parse(slurp(opts.types-file))
     : %{}
 
 let all-modules: _ = opts.modules
     ? opts.modules.split(',')
     : []
 
-let search-index-json = opts.searchIndex
-    ? slurp(opts.searchIndex)
+let search-index-json = opts.search-index
+    ? slurp(opts.search-index)
     : '{}'
 
 fn mod-slug(name) { str(name).sub('/', '.') }
@@ -334,7 +334,7 @@ for xs in [classes, functions, constants, types, tags, macros, namespaces] {
     xs.sort!(by: \_.name)
 }
 
-if opts.emitIndex {
+if opts.emit-index {
     let index: _ = %{}
 
     fn fqn-of(entry: _, fallback) {
@@ -345,7 +345,7 @@ if opts.emitIndex {
     for cls in classes {
         let cname = str(cls.name)
         index[fqn-of(cls, "{mod-name}.{cname}")] = 'class'
-        for m in [*cls.methods, *cls.staticMethods] {
+        for m in [*cls.methods, *cls.static-methods] {
             let mn = str(m.name)
             if '#' not in mn {
                 index["{mod-name}.{cname}.{mn}"] = 'method'
@@ -541,7 +541,7 @@ fn render-class(cls: _) {
         print('</div>')
     }
 
-    for m in cls.staticMethods { render-method(cls.name, m, static?=true) }
+    for m in cls.static-methods { render-method(cls.name, m, static?=true) }
     for m in cls.methods if str(m.name) != 'init' && '#' not in str(m.name) {
         render-method(cls.name, m)
     }

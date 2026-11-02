@@ -103,7 +103,7 @@ pub fn fields-shorthand-and-call-site() {
     assert(r.fields == [('user-id', 7), ('n', 2), ('name', 'x')])
     assert(r.get('n') == 2)
     assert(r.level == INFO)
-    assert(r.func == 'site-probe' || r.func == 'siteProbe')
+    assert(r.func == 'site-probe')
     assert(r.file != nil && r.file.ends?('log.ty'))
     assert(r.line :: Int)
 }

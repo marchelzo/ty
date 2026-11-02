@@ -95,37 +95,37 @@
         "(bytes: Blob, ninputs: Int, captures: Array[Array[Any]], " \
         "holes: Array[Any], cls: Class) -> " JIT_RESULT
 
-#define JIT_BUILTINS(X)                                                                          \
-        X(op_signatures, "_opSignatures", "() -> Dict[String, String]")                          \
-        X(static_value,  "_staticValue",  "(expr: Any) -> Any")                                  \
-        X(interp,        "_interp",       "(" JIT_ASM ", cls: Class) -> " JIT_RESULT)            \
-        X(serialize,     "_serialize",    "(" JIT_ASM ") -> (Any, Int, Array[Array[Any]], Any)") \
-        X(load,          "_load",         JIT_LOAD_SIG)                                          \
-        X(helpers,       "_helpers",      "() -> Array[Any]")                                    \
-        X(layout,        "_layout",       JIT_LAYOUT_SIG)                                        \
-        X(tags,          "_tags",         JIT_TAGS_SIG)                                          \
-        X(arch,          "_arch",         "() -> String")                                        \
-        X(new,           "_new",          JIT_NEW_SIG)                                           \
-        X(params,        "_params",       "(" JIT_ASM ") -> Array[(Int, Int)]")                  \
-        X(reg,           "_reg",          "(" JIT_ASM ", cls: Int) -> Int")                      \
-        X(label,         "_label",        "(" JIT_ASM ") -> Int")                                \
-        X(bind,          "_bind",         "(" JIT_ASM ", label: Int) -> Any")                    \
-        X(emit,          "_emit",         JIT_EMIT_SIG)                                          \
-        X(const,         "_const",        "(" JIT_ASM ", value: Any, ref: Bool) -> Int")         \
-        X(vslot,         "_vslot",        "(" JIT_ASM ") -> Int")                                \
-        X(finish,        "_finish",       "(" JIT_ASM ", cls: Class) -> " JIT_RESULT)            \
-        X(dump,          "_dump",         "(" JIT_ASM ", stage: String) -> " JIT_RESULT)         \
-        X(ops,           "_ops",          "() -> Dict[String, Int]")                             \
-        X(sig,           "_sig",          "(target: Any) -> (Int, Array[Int], Int, Bool, Int)")  \
-        X(ptr,           "_ptr",          "(f: Any) -> Ptr[Any]")                                \
-        X(code,          "_code",         "(f: Any) -> Ptr[Any]")                                \
-        X(name,          "_name",         "(f: Any) -> String")                                  \
-        X(code_size,     "_codeSize",     JIT_CODE " -> Int")                                    \
-        X(code_lir,      "_codeLir",      JIT_CODE " -> String")                                 \
-        X(code_bytes,    "_codeBytes",    JIT_CODE " -> Blob")                                   \
-        X(code_sites,    "_codeSites",    JIT_CODE " -> Array[(Int, Int)]")                      \
-        X(stats,         "_stats",        "() -> (Int, Int, Int)")                               \
-        X(current_ty,    "_currentTy",    "() -> Ptr[Any]")
+#define JIT_BUILTINS(X)                                                                           \
+        X(op_signatures, "_op-signatures", "() -> Dict[String, String]")                          \
+        X(static_value,  "_static-value",  "(expr: Any) -> Any")                                  \
+        X(interp,        "_interp",        "(" JIT_ASM ", cls: Class) -> " JIT_RESULT)            \
+        X(serialize,     "_serialize",     "(" JIT_ASM ") -> (Any, Int, Array[Array[Any]], Any)") \
+        X(load,          "_load",          JIT_LOAD_SIG)                                          \
+        X(helpers,       "_helpers",       "() -> Array[Any]")                                    \
+        X(layout,        "_layout",        JIT_LAYOUT_SIG)                                        \
+        X(tags,          "_tags",          JIT_TAGS_SIG)                                          \
+        X(arch,          "_arch",          "() -> String")                                        \
+        X(new,           "_new",           JIT_NEW_SIG)                                           \
+        X(params,        "_params",        "(" JIT_ASM ") -> Array[(Int, Int)]")                  \
+        X(reg,           "_reg",           "(" JIT_ASM ", cls: Int) -> Int")                      \
+        X(label,         "_label",         "(" JIT_ASM ") -> Int")                                \
+        X(bind,          "_bind",          "(" JIT_ASM ", label: Int) -> Any")                    \
+        X(emit,          "_emit",          JIT_EMIT_SIG)                                          \
+        X(const,         "_const",         "(" JIT_ASM ", value: Any, ref: Bool) -> Int")         \
+        X(vslot,         "_vslot",         "(" JIT_ASM ") -> Int")                                \
+        X(finish,        "_finish",        "(" JIT_ASM ", cls: Class) -> " JIT_RESULT)            \
+        X(dump,          "_dump",          "(" JIT_ASM ", stage: String) -> " JIT_RESULT)         \
+        X(ops,           "_ops",           "() -> Dict[String, Int]")                             \
+        X(sig,           "_sig",           "(target: Any) -> (Int, Array[Int], Int, Bool, Int)")  \
+        X(ptr,           "_ptr",           "(f: Any) -> Ptr[Any]")                                \
+        X(code,          "_code",          "(f: Any) -> Ptr[Any]")                                \
+        X(name,          "_name",          "(f: Any) -> String")                                  \
+        X(code_size,     "_code-size",     JIT_CODE " -> Int")                                    \
+        X(code_lir,      "_code-lir",      JIT_CODE " -> String")                                 \
+        X(code_bytes,    "_code-bytes",    JIT_CODE " -> Blob")                                   \
+        X(code_sites,    "_code-sites",    JIT_CODE " -> Array[(Int, Int)]")                      \
+        X(stats,         "_stats",         "() -> (Int, Int, Int)")                               \
+        X(current_ty,    "_current-ty",    "() -> Ptr[Any]")
 
 #define JIT_DECL(c, n, s) Value builtin_jit_##c(Ty *ty, int argc, Value *kwargs);
 JIT_BUILTINS(JIT_DECL)

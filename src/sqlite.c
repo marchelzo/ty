@@ -71,24 +71,24 @@ TY_BUILTIN_RAW(sqlite_changes)
         return INTEGER(sqlite3_changes(PTR_ARG(0)));
 }
 
-// sqlite3c.totalChanges(db: ?Ptr[_]) -> Int
+// sqlite3c.total-changes(db: ?Ptr[_]) -> Int
 TY_BUILTIN_RAW(sqlite_total_changes)
 {
-        ASSERT_ARGC("sqlite3.totalChanges()", 1);
+        ASSERT_ARGC("sqlite3.total-changes()", 1);
         return INTEGER(sqlite3_total_changes(PTR_ARG(0)));
 }
 
-// sqlite3c.lastInsertRowid(db: ?Ptr[_]) -> Int
+// sqlite3c.last-insert-rowid(db: ?Ptr[_]) -> Int
 TY_BUILTIN_RAW(sqlite_last_insert_rowid)
 {
-        ASSERT_ARGC("sqlite3.lastInsertRowid()", 1);
+        ASSERT_ARGC("sqlite3.last-insert-rowid()", 1);
         return INTEGER(sqlite3_last_insert_rowid(PTR_ARG(0)));
 }
 
-// sqlite3c.columnCount(stmt: ?Ptr[_]) -> Int
+// sqlite3c.column-count(stmt: ?Ptr[_]) -> Int
 TY_BUILTIN_RAW(sqlite_column_count)
 {
-        ASSERT_ARGC("sqlite3.columnCount()", 1);
+        ASSERT_ARGC("sqlite3.column-count()", 1);
         return INTEGER(sqlite3_column_count(PTR_ARG(0)));
 }
 
@@ -170,7 +170,7 @@ TY_BUILTIN_RAW(sqlite_fetch)
         return a;
 }
 
-// sqlite3c.fetchAssoc(stmt: ?Ptr[_]) -> Dict[String, _]
+// sqlite3c.fetch-assoc(stmt: ?Ptr[_]) -> Dict[String, _]
 TY_BUILTIN_RAW(sqlite_fetch_dict)
 {
         ASSERT_ARGC("sqlite3.fetch()", 1);
@@ -290,10 +290,10 @@ TY_BUILTIN_RAW(sqlite_mbind)
         return INTEGER(err);
 }
 
-// sqlite3c.columnName(stmt: ?Ptr[_], index: Int) -> String | nil
+// sqlite3c.column-name(stmt: ?Ptr[_], index: Int) -> String | nil
 TY_BUILTIN_RAW(sqlite_column_name)
 {
-        ASSERT_ARGC("sqlite3.columnName()", 2);
+        ASSERT_ARGC("sqlite3.column-name()", 2);
         sqlite3_stmt *stmt = PTR_ARG(0);
         i32 i = INT_ARG(1);
         char const *name = sqlite3_column_name(stmt, i);
@@ -313,10 +313,10 @@ TY_BUILTIN_RAW(sqlite_error_code)
 
 }
 
-// sqlite3c.errorMessage(x: ?Ptr[_] | Int) -> String
+// sqlite3c.error-message(x: ?Ptr[_] | Int) -> String
 TY_BUILTIN_RAW(sqlite_error_msg)
 {
-        ASSERT_ARGC("sqlite3.errorMessage()", 1);
+        ASSERT_ARGC("sqlite3.error-message()", 1);
 
         Value v = ARGx(0, VALUE_PTR, VALUE_INTEGER);
         char const *msg;

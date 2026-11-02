@@ -2803,7 +2803,7 @@ enum {
 
 static char const *NodeFields[] = {
         "tree", "kind", "form", "start", "end", "index", "parent", "nodes", "core",
-        "synth", "own", "ftok", "ltok", "symId", "calleeId", "typeId", "def?"
+        "synth", "own", "ftok", "ltok", "sym-id", "callee-id", "type-id", "def?"
 };
 
 enum {
@@ -2864,10 +2864,10 @@ enum {
 
 static char const *SymbolFields[] = {
         "id", "name", "kind", "module", "path", "line", "col", "byte", "here?", "global?",
-        "public?", "builtin?", "captured?", "const?", "typeId", "doc"
+        "public?", "builtin?", "captured?", "const?", "type-id", "doc"
 };
 
-static char const *TreeFields[] = { "root", "nodes", "every", "tokens", "eof", "lineStarts" };
+static char const *TreeFields[] = { "root", "nodes", "every", "tokens", "eof", "line-starts" };
 
 typedef struct {
         int class;

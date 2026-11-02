@@ -9,7 +9,7 @@ let target = ws.write('typing.ty', '')
 
 server.open(target, '')
 
-onExit(fn () {
+on-exit(fn () {
     server.close()
     ws.remove()
 })

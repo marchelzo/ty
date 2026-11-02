@@ -359,7 +359,7 @@ let inferredTypeValue = typeof languageStringValue
 let functionClassValue: Object | nil = recovery-array-result.__class__
 let restValue = recovery-int-rest(*[20, 27])
 let iteratedResultValue = recovery-iterate-result()
-let stringBuiltinValue: Int = 'abc'.charCount()
+let stringBuiltinValue: Int = 'abc'.char-count()
 let stringOffsetValue: String = 'abc' + 1
 let contextualPatternValue = recovery-contextual-pattern(
     |[_, second]| -> second.upper()

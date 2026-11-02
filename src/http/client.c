@@ -2202,11 +2202,16 @@ TY_BUILTIN(http_h2_close)
         h2_die(h, "the HTTP/2 connection was closed");
         h->stop = true;
 
+        bool const join = h->started;
+        h->started = false;
+
         TyMutexUnlock(&h->mu);
 
         h2_poke(h);
-        TyThreadJoin(h->th);
-        h->started = false;
+
+        if (join) {
+                TyThreadJoin(h->th);
+        }
 
         LockTy();
 

@@ -96,7 +96,7 @@ print("{msg:{pad}^24}")
   a space, and the SGR and OSC 8 sequences that follow the cut are kept, so the clipped text
   leaves the terminal in the same style/hyperlink state as the original.
 
-`s.chars()` (and `s.charCount()`) split a string into the same grapheme clusters, so
+`s.chars()` (and `s.char-count()`) split a string into the same grapheme clusters, so
 `s.chars().map(&width).sum() == s.width()` for text without escape sequences. Note that
 `for c in s` and `s[i]` work on code points, not clusters.
 

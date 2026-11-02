@@ -10,7 +10,7 @@ pub fn test-mutex-lock-unlock() {
 
 pub fn test-mutex-trylock() {
     let mtx = Mutex()
-    assert(mtx.tryLock() != nil)
+    assert(mtx.try-lock() != nil)
     mtx.unlock()
 }
 
@@ -212,15 +212,15 @@ pub fn test-note-multiple-waiters() {
 
 pub fn test-counter-create-and-query() {
     let c = thread.counter(5)
-    assert(thread.countValue(c) == 5)
+    assert(thread.count-value(c) == 5)
 }
 
 pub fn test-counter-add() {
     let c = thread.counter(10)
     assert(thread.count-add(c, -3) == 7)
-    assert(thread.countValue(c) == 7)
+    assert(thread.count-value(c) == 7)
     assert(thread.count-add(c, -7) == 0)
-    assert(thread.countValue(c) == 0)
+    assert(thread.count-value(c) == 0)
 }
 
 pub fn test-counter-wait-already-zero() {

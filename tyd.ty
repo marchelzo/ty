@@ -120,7 +120,7 @@ fn restart-tyls!() {
     tyls = spawn-tyls()
 }
 
-onExit(fn () {
+on-exit(fn () {
     kill-tyls(SIGTERM)
 })
 
@@ -376,14 +376,14 @@ let skip = [
 ]
 
 fn go() {
-    if not let $line = stdin.nextLine() {
+    if not let $line = stdin.next-line() {
         exit(0)
     }
 
     let &words $~> &[-1] ~> int ~> $n = line
 
     // Skip empty line
-    stdin.nextLine()
+    stdin.next-line()
 
     let req = stdin.next(n).str()
     let msg: _ = json.parse(req)

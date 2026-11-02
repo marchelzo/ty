@@ -8,7 +8,7 @@ import ty.test.args as args (Options, UsageError, USAGE)
 import ty.test.cache as cache
 import ty.test.capture (Capture)
 import ty.test.core as core (
-    Test, SkipTest, TestTimeout, StepResult, kebab-name
+    Test, SkipTest, TestTimeout, StepResult
 )
 import ty.test.events as events (Event, EventSink)
 import ty.test.fixtures as fixtures (Resolver)
@@ -135,7 +135,7 @@ class Outcome {
 
 fn hook-name(f: Any) -> String {
     let name = match f {
-        g: Function => kebab-name(g.__name__),
+        g: Function => g.__name__,
         _           => show(f),
     }
     "`{name}`"
@@ -167,7 +167,7 @@ fn invoke(c: TestCase, t: Test, limit: ?Duration, fx: Resolver) -> Outcome {
             kws[k] = v
         }
         for c.fixtures {
-            stage.what = "fixture `{kebab-name(it)}` failed"
+            stage.what = "fixture `{it}` failed"
             kws[it] = fx.value(it, t)
         }
         stage.what = nil

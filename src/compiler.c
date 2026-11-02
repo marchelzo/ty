@@ -2767,50 +2767,12 @@ addsymbol(Ty *ty, Scope *scope, char const *name)
 }
 
 static char const *
-spelled(Ty *ty, char const *name)
-{
-        char const *a = LocS(STATE.start);
-        char const *b = LocS(STATE.end);
-
-        if (a == NULL || b == NULL || b <= a || b - a > 128) {
-                return DashedName(ty, name);
-        }
-
-        for (char const *p = a; p < b; ++p) {
-                if (!xisalnum(*p) && !contains("_-?!", *p)) {
-                        return DashedName(ty, name);
-                }
-        }
-
-        return afmt("%.*s", (int)(b - a), a);
-}
-
-static char *
-unkebab(Ty *ty, char const *s, usize n)
-{
-        char *out = smA(n + 1);
-        usize j = 0;
-
-        for (usize i = 0; i < n; ++i) {
-                if (s[i] == '-' && i + 1 < n) {
-                        out[j++] = xtoupper(s[++i]);
-                } else {
-                        out[j++] = s[i];
-                }
-        }
-
-        out[j] = '\0';
-
-        return out;
-}
-
-static char const *
 undefined_hint(Ty *ty, Scope const *scope, char const *word, u32 flags)
 {
         usize n = strlen(word);
 
         if (n > 1 && (word[n - 1] == '!' || word[n - 1] == '?')) {
-                char const *head = unkebab(ty, word, n - 1);
+                char const *head = afmt("%.*s", (int)(n - 1), word);
 
                 if (ScopeLookupEx(scope, head, flags) == NULL) {
                         return "";
@@ -2826,7 +2788,7 @@ undefined_hint(Ty *ty, Scope const *scope, char const *word, u32 flags)
                         continue;
                 }
 
-                if (ScopeLookupEx(scope, unkebab(ty, word, i), flags) != NULL) {
+                if (ScopeLookupEx(scope, afmt("%.*s", (int)i, word), flags) != NULL) {
                         return afmt(
                                 "\n\n  hint: `%s` is one kebab-case name; write `%.*s - %s` to subtract",
                                 word,
@@ -2932,14 +2894,13 @@ getsymbol(Ty *ty, Scope const *scope, char const *name, u32 flags)
         Symbol *s = ScopeLookupEx(scope, name, flags);
 
         if (s == NULL) {
-                char const *word = spelled(ty, name);
                 fail_or(
                         "reference to undefined variable: %s%s%s%s%s",
                         TERM(1),
                         TERM(93),
-                        word,
+                        name,
                         TERM(0),
-                        undefined_hint(ty, scope, word, flags)
+                        undefined_hint(ty, scope, name, flags)
                 ) {
                         s = &UndefinedSymbol;
                         s->scope = GlobalScope;
@@ -16116,7 +16077,7 @@ source_register(Ty *ty, void const *src)
 {
         SourceNode node = {
                 .e     = src,
-                .arena = ArenaOf(src)
+                .arena = ArenaOf(src).base
         };
 
         for (u32 i = source_map.hole; i < vN(source_map); ++i) {
@@ -16626,13 +16587,13 @@ tyexpr(Ty *ty, Expr const *e, u32 flags)
                 v = TAGGED(
                         tag,
                         vTn(
-                                "name",       (e->fn->name != NULL) ? vSsz(e->fn->name) : NIL,
-                                "params",     ARRAY(params),
-                                "rt",         go(e->fn->return_type),
-                                "body",       go(e->fn->body),
-                                "decorators", ARRAY(decorators),
-                                "typeParams", ARRAY(type_params),
-                                "star",       BOOLEAN(e->fn->star)
+                                "name",        (e->fn->name != NULL) ? vSsz(e->fn->name) : NIL,
+                                "params",      ARRAY(params),
+                                "rt",          go(e->fn->return_type),
+                                "body",        go(e->fn->body),
+                                "decorators",  ARRAY(decorators),
+                                "type-params", ARRAY(type_params),
+                                "star",        BOOLEAN(e->fn->star)
                         )
                 );
 
@@ -17333,19 +17294,19 @@ tyexpr(Ty *ty, Expr const *e, u32 flags)
 
         case STATEMENT_CLASS_DEFINITION:
                 v = vTn(
-                        "name", vSsz(s->class->name),
-                        "super", go(s->class->super),
-                        "traits", ARRAY(vA()),
-                        "methods", ARRAY(vA()),
-                        "getters", ARRAY(vA()),
-                        "setters", ARRAY(vA()),
-                        "fields",  ARRAY(vA()),
-                        "staticMethods", ARRAY(vA()),
-                        "staticGetters", ARRAY(vA()),
-                        "staticSetters", ARRAY(vA()),
-                        "staticFields",  ARRAY(vA()),
-                        "aliases",       ARRAY(vA()),
-                        "staticAliases", ARRAY(vA())
+                        "name",           vSsz(s->class->name),
+                        "super",          go(s->class->super),
+                        "traits",         ARRAY(vA()),
+                        "methods",        ARRAY(vA()),
+                        "getters",        ARRAY(vA()),
+                        "setters",        ARRAY(vA()),
+                        "fields",         ARRAY(vA()),
+                        "static-methods", ARRAY(vA()),
+                        "static-getters", ARRAY(vA()),
+                        "static-setters", ARRAY(vA()),
+                        "static-fields",  ARRAY(vA()),
+                        "aliases",        ARRAY(vA()),
+                        "static-aliases", ARRAY(vA())
                 );
                 for (int i = 0; i < vN(s->class->traits); ++i) {
                         vAp(v__(v, 2).array, go(v__(s->class->traits, i)));
@@ -17757,10 +17718,10 @@ cstmt(Ty *ty, Value *v)
                 Value *getters = tuple_get(v, "getters");
                 Value *setters = tuple_get(v, "setters");
                 Value *fields = tuple_get(v, "fields");
-                Value *s_methods = tuple_get(v, "staticMethods");
-                Value *s_getters = tuple_get(v, "staticGetters");
-                Value *s_setters = tuple_get(v, "staticSetters");
-                Value *s_fields = tuple_get(v, "staticFields");
+                Value *s_methods = tuple_get(v, "static-methods");
+                Value *s_getters = tuple_get(v, "static-getters");
+                Value *s_setters = tuple_get(v, "static-setters");
+                Value *s_fields = tuple_get(v, "static-fields");
                 if (traits != NULL) for (int i = 0; i < vN(*traits->array); ++i) {
                         avP(s->class->traits, cexpr(ty, v_(*traits->array, i)));
                 }
@@ -17795,7 +17756,7 @@ cstmt(Ty *ty, Value *v)
                         avP(s->class->s_fields, cexpr(ty, v_(*s_fields->array, i)));
                 }
                 CAliases(ty, s, tuple_get(v, "aliases"), false);
-                CAliases(ty, s, tuple_get(v, "staticAliases"), true);
+                CAliases(ty, s, tuple_get(v, "static-aliases"), true);
                 break;
         }
 
@@ -18608,7 +18569,7 @@ cexpr(Ty *ty, Value *v)
                 Value  *decorators = tget_t(v, "decorators", VALUE_ARRAY);
                 Value         *doc = tget_t(v, "doc", VALUE_STRING);
                 Value       *proto = tget_t(v, "proto", VALUE_STRING);
-                Value *type_params = tget_t(v, "typeParams", VALUE_ARRAY);
+                Value *type_params = tget_t(v, "type-params", VALUE_ARRAY);
                 Value        *star = tget_t(v, "star", VALUE_BOOLEAN);
 
                 e->fn->name          = mkcstr(name);
@@ -21197,14 +21158,11 @@ Value
 compiler_render_template(Ty *ty, Expr *e)
 {
         Value v;
+        Arena arena = ArenaOf(e);
+        bool const collectable = (arena.base != NULL) ? !arena.immortal
+                               :                        (TY_IS_READY && ty->arena.gc);
 
-        Arena *arena = ArenaOf(e);
-
-        if (arena != NULL) {
-                if (arena->gc && !arena->immortal) {
-                        e = xclone(ty, e);
-                }
-        } else if (TY_IS_READY && ty->arena.gc) {
+        if (collectable) {
                 e = xclone(ty, e);
         }
 

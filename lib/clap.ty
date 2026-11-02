@@ -1,7 +1,7 @@
 import ty
 import ty.token (next, peek)
 import ty.lex (peekc, getc)
-import ty.parse (expr, stmt, show as sourceOf)
+import ty.parse (expr, stmt, show as source-of)
 import os
 import chalk (chalk)
 import path (Path)
@@ -9,33 +9,25 @@ import toml
 import ety
 
 fn lisp(s) {
-    s.scan(/(?:^[[:lower:]]+)|(?:[[:upper:]][[:lower:]]*)/)
-     .join('-')
-     .lower()
+    s.sub(/(?<=[[:lower:][:digit:]])(?=[[:upper:]])/, '-').lower()
 }
 
-fn camel(name: String) -> String {
-    let [first, *rest] = name.split('-')
-    rest.map!(s -> "{s[0].upper()}{s[1;].lower()}")
-    [first, *rest].join()
-}
-
-fn _flagName(arg: _) -> String {
+fn _flag-name(arg: _) -> String {
     "--{arg.long ?? lisp(arg.name)}"
 }
 
-fn _settleShorts(parser: String, args: Array[_]) -> Array[_] {
+fn _settle-shorts(parser: String, args: Array[_]) -> Array[_] {
     let taken = %{'h': '--help'}
 
-    for arg in args if !arg.pos && arg.short != nil && !arg.autoShort {
+    for arg in args if !arg.pos && arg.short != nil && !arg.auto-short {
         if let $other = taken[arg.short] {
-            throw "clap!: {parser}: -{arg.short} is claimed by both {other} and {_flagName(arg)}"
+            throw "clap!: {parser}: -{arg.short} is claimed by both {other} and {_flag-name(arg)}"
         }
-        taken[arg.short] = _flagName(arg)
+        taken[arg.short] = _flag-name(arg)
     }
 
     args.map(fn (arg: _) -> _ {
-        if arg.pos || arg.short == nil || !arg.autoShort {
+        if arg.pos || arg.short == nil || !arg.auto-short {
             return arg
         }
 
@@ -43,12 +35,12 @@ fn _settleShorts(parser: String, args: Array[_]) -> Array[_] {
             return {*arg, short: nil}
         }
 
-        taken[arg.short] = _flagName(arg)
+        taken[arg.short] = _flag-name(arg)
         arg
     })
 }
 
-fn _printEntry(left: _, w: Int, help: String | nil, meta: String) {
+fn _print-entry(left: _, w: Int, help: String | nil, meta: String) {
     let pad   = ' '.repeat(w - left.width())
     let lines = (help ?? '').lines()
     let first = lines[0] ?? ''
@@ -71,7 +63,7 @@ fn _printEntry(left: _, w: Int, help: String | nil, meta: String) {
     }
 }
 
-fn _cleanDoc(doc: String | nil) {
+fn _clean-doc(doc: String | nil) {
     if doc == nil {
         return nil
     }
@@ -99,7 +91,7 @@ fn duration(s: String) -> ?Duration {
     try { Duration(s) } catch _: ValueError { nil }
 }
 
-fn _coerceVal(constraint, val) {
+fn _coerce-val(constraint, val) {
     if constraint == Bool {
         return !!val
     }
@@ -120,7 +112,7 @@ fn _coerceVal(constraint, val) {
 
 let __yaml = nil
 
-fn _loadYaml() {
+fn _load-yaml() {
     try {
         Ok(Module('yaml').parse-file)
     } catch e {
@@ -129,13 +121,13 @@ fn _loadYaml() {
 }
 
 fn _yaml(path: Path) {
-    match __yaml = __yaml ?? _loadYaml() {
+    match __yaml = __yaml ?? _load-yaml() {
         Ok(parse) => Ok(parse(path)),
         err       => err
     }
 }
 
-fn _readConfig(path: Path) {
+fn _read-config(path: Path) {
     try {
         match path.suffix.lower() {
             '.toml' => Ok(toml.load(path).data),
@@ -151,15 +143,15 @@ let _many = match {
     x         => [x]
 }
 
-fn _applyConfig(result: Dict, byName: Dict, data: Dict) {
+fn _apply-config(result: Dict, by-name: Dict, data: Dict) {
     for key, val in data {
-        let $spec = byName[key] or continue
+        let $spec = by-name[key] or continue
 
         result[spec.name] = match spec {
-            {constraint: [inner], *}       => _many(val).map(_coerceVal@(inner, _)),
-            {repeat: true, $constraint, *} => _many(val).map(_coerceVal@(constraint, _)),
+            {constraint: [inner], *}       => _many(val).map(_coerce-val@(inner, _)),
+            {repeat: true, $constraint, *} => _many(val).map(_coerce-val@(constraint, _)),
             {count: true, *}               => val :: Int ? val : int("{val}") ?? 0,
-            {$constraint, *}               => _coerceVal(constraint, val)
+            {$constraint, *}               => _coerce-val(constraint, val)
         }
     }
 }
@@ -189,40 +181,40 @@ use OptionSpec = {
     requires: _
 }
 
-fn _doParse(cls: _, argv, config) -> _ {
+fn _do-parse(cls: _, argv, config) -> _ {
     let argv = argv ?? prelude::argv
     let specs: Array[OptionSpec] = cls.info()
     let cmds = cls.cmds()
-    let cmdDescs: _ = cls.cmdHelps()
-    let cmdGroups: _ = cls.cmdGroups()
+    let cmd-descs: _ = cls.cmd-helps()
+    let cmd-groups: _ = cls.cmd-groups()
     let version = cls.version()
 
-    let description = if let (_, $ds, _) = doc(cls) { _cleanDoc(ds) }
+    let description = if let (_, $ds, _) = doc(cls) { _clean-doc(ds) }
 
-    let byShort:     _ = %{}
-    let byLong:      _ = %{}
-    let byName:      _ = %{}
+    let by-short:     _ = %{}
+    let by-long:      _ = %{}
+    let by-name:      _ = %{}
     let positionals: _ = []
 
     for spec in specs {
-        byName[spec.name] = spec
+        by-name[spec.name] = spec
         if spec.long != nil {
-            byName[spec.long] = spec
+            by-name[spec.long] = spec
         }
         if spec.pos {
             positionals.push(spec)
         } else {
-            if spec.short != nil { byShort[spec.short] = spec }
-            if spec.long != nil  { byLong[spec.long] = spec   }
+            if spec.short != nil { by-short[spec.short] = spec }
+            if spec.long != nil  { by-long[spec.long] = spec   }
             if let $aliases = spec.aliases {
-                byLong += %{it: spec for aliases}
+                by-long += %{it: spec for aliases}
             }
         }
     }
 
     let result:   _ = %{}
     let explicit: _ = %[]
-    let posArgs:  _ = []
+    let pos-args:  _ = []
 
     for specs {
         if it.default != nil {
@@ -245,8 +237,8 @@ fn _doParse(cls: _, argv, config) -> _ {
     }
 
     for path in _many(config ?? []).map(Path) if path.exists? {
-        match _readConfig(path) {
-            Ok(data) :: (data :: Dict) => _applyConfig(result, byName, data),
+        match _read-config(path) {
+            Ok(data) :: (data :: Dict) => _apply-config(result, by-name, data),
             Ok(_)                      => (),
             Err(e)                     => die("can't read config {path}: {e}")
         }
@@ -284,18 +276,18 @@ fn _doParse(cls: _, argv, config) -> _ {
 
         let result = coerce(c, val)
 
-        let optName = if spec.pos {
+        let opt-name = if spec.pos {
             opt((spec.long ?? lisp(spec.name)).upper())
         } else {
             opt(spec.long ? "--{spec.long}" : "-{spec.short}")
         }
 
         if result == nil && c != Bool {
-            let typeName = match doc(c) {
+            let type-name = match doc(c) {
                 ($n, _, _) => n,
                 _          => str(c)
             }
-            die("Invalid value '{val}' for {optName}: expected {typeName}")
+            die("Invalid value '{val}' for {opt-name}: expected {type-name}")
         }
 
         if let $check = spec.check {
@@ -314,14 +306,14 @@ fn _doParse(cls: _, argv, config) -> _ {
                     set: Array => "expected one of: {set.join(', ')}",
                     _          => "failed check: {check.src}"
                 }
-                die("Invalid value '{val}' for {optName}: {msg}")
+                die("Invalid value '{val}' for {opt-name}: {msg}")
             }
         }
 
         return result
     }
 
-    fn setValue(spec: OptionSpec, val: String) {
+    fn set-value(spec: OptionSpec, val: String) {
         let vals = spec.delim != nil ? val.split(spec.delim) : [val]
         if spec.repeat || (spec.constraint :: Array) {
             result[spec.name] = result[spec.name] ?? []
@@ -332,7 +324,7 @@ fn _doParse(cls: _, argv, config) -> _ {
         explicit << spec.name
     }
 
-    fn setFlag(spec) {
+    fn set-flag(spec) {
         if spec.count {
             result[spec.name] = (result[spec.name] ?? 0) + 1
         } else {
@@ -341,7 +333,7 @@ fn _doParse(cls: _, argv, config) -> _ {
         explicit << spec.name
     }
 
-    fn showHelp() {
+    fn show-help() {
         let prog = argv[0]
 
         if version != nil {
@@ -378,21 +370,21 @@ fn _doParse(cls: _, argv, config) -> _ {
         print(chalk"[b bright green]Usage:[/] {usage}")
         print()
 
-        let optSpecs = specs.filter(\!_.pos)
-        let visibleOpts = optSpecs.filter(\!_.hidden)
+        let opt-specs = specs.filter(\!_.pos)
+        let visible-opts = opt-specs.filter(\!_.hidden)
 
-        if #visibleOpts > 0 || version != nil {
-            let flagMap = %{}
-            let typeMap = %{}
-            for spec in visibleOpts {
-                flagMap[spec.name] = match (spec.short, spec.long) {
+        if #visible-opts > 0 || version != nil {
+            let flag-map = %{}
+            let type-map = %{}
+            for spec in visible-opts {
+                flag-map[spec.name] = match (spec.short, spec.long) {
                     (nil, $l) => "    --{l}",
                     ($s, nil) => "-{s}",
                     ($s, $l)  => "-{s}, --{l}"
                 }
 
                 if spec.constraint != Bool && !spec.count {
-                    typeMap[spec.name] = if spec.placeholder != nil {
+                    type-map[spec.name] = if spec.placeholder != nil {
                         spec.placeholder
                     } else {
                         let c = match spec.constraint {
@@ -408,57 +400,57 @@ fn _doParse(cls: _, argv, config) -> _ {
                 }
             }
 
-            let allLefts = ['-h, --help', '    --completions <SHELL>']
+            let all-lefts = ['-h, --help', '    --completions <SHELL>']
             if version != nil {
-                allLefts.push('    --version')
+                all-lefts.push('    --version')
             }
-            for visibleOpts {
-                let s = flagMap[it.name]!
-                if typeMap[it.name] != nil {
-                    s += " <{typeMap[it.name]}>"
+            for visible-opts {
+                let s = flag-map[it.name]!
+                if type-map[it.name] != nil {
+                    s += " <{type-map[it.name]}>"
                 }
-                allLefts.push(s)
+                all-lefts.push(s)
             }
-            let w = allLefts.map(&len).max() ?? 0
+            let w = all-lefts.map(&len).max() ?? 0
 
             let groups = []
-            for visibleOpts {
+            for visible-opts {
                 if let {$group, *} = it and group not in groups {
                     groups.push(group)
                 }
             }
 
-            fn printOpts(opts: Array[OptionSpec]) {
+            fn print-opts(opts: Array[OptionSpec]) {
                 for spec in opts {
-                    let flag = flagMap[spec.name]
-                    let typ = typeMap[spec.name]
+                    let flag = flag-map[spec.name]
+                    let typ = type-map[spec.name]
                     let left = if typ != nil {
                         chalk"[b blue]{flag}[/] [green]<{typ}>[/]"
                     } else {
                         chalk"[b blue]{flag}[/]"
                     }
 
-                    let metaParts = []
+                    let meta-parts = []
                     if spec.default != nil {
-                        metaParts.push(chalk"[dim](default: [bright green]{ty.eval(spec.default.show)}[/bright green])[/]")
+                        meta-parts.push(chalk"[dim](default: [bright green]{ty.eval(spec.default.show)}[/bright green])[/]")
                     }
                     if spec.env != nil {
-                        metaParts.push(chalk"[dim](env: [yellow]{spec.env}[/yellow])[/]")
+                        meta-parts.push(chalk"[dim](env: [yellow]{spec.env}[/yellow])[/]")
                     }
                     if spec.check != nil && spec.check.pred :: Array {
                         let choices = spec.check.pred.map(c -> chalk"[magenta]{c}[/]").join("{chalk"[dim],[/] "}")
-                        metaParts.push(chalk"[dim](values: [/]{choices}[dim])[/]")
+                        meta-parts.push(chalk"[dim](values: [/]{choices}[dim])[/]")
                     }
                     if spec.check != nil && spec.check.pred :: Range {
-                        metaParts.push(chalk"[dim](range: [cyan]{spec.check.src}[/cyan])[/]")
+                        meta-parts.push(chalk"[dim](range: [cyan]{spec.check.src}[/cyan])[/]")
                     }
 
-                    _printEntry(left, w, spec.help, metaParts.join(' '))
+                    _print-entry(left, w, spec.help, meta-parts.join(' '))
                 }
             }
 
             print(chalk"[b bright green]Options:[/]")
-            printOpts(visible-opts.filter(\_.group == nil))
+            print-opts(visible-opts.filter(\_.group == nil))
             print(chalk"  [b blue]{'-h, --help'.rpad(w)}[/]  Show this help message")
             print(
                 chalk"  [%-{w}][b blue]    --completions[/] [green]<SHELL>[/][/]"
@@ -471,9 +463,9 @@ fn _doParse(cls: _, argv, config) -> _ {
             print()
 
             for g in groups {
-                let groupOpts = visibleOpts.filter(\_.group == g)
+                let group-opts = visible-opts.filter(\_.group == g)
                 print(chalk"[b bright green]{g}:[/]")
-                printOpts(groupOpts)
+                print-opts(group-opts)
                 print()
             }
         }
@@ -485,18 +477,18 @@ fn _doParse(cls: _, argv, config) -> _ {
 
             for spec in positionals {
                 let label = (spec.long ?? lisp(spec.name)).upper().sub('-', '_')
-                let metaParts = []
+                let meta-parts = []
                 if spec.check != nil && spec.check.pred :: Array {
                     let choices = spec.check.pred.map(c -> chalk"[magenta]{c}[/]").join("{chalk"[dim],[/] "}")
-                    metaParts.push(chalk"[dim](values: [/]{choices}[dim])[/]")
+                    meta-parts.push(chalk"[dim](values: [/]{choices}[dim])[/]")
                 }
                 if spec.check != nil && spec.check.pred :: Range {
-                    metaParts.push(chalk"[dim](range: [cyan]{spec.check.src}[/cyan])[/]")
+                    meta-parts.push(chalk"[dim](range: [cyan]{spec.check.src}[/cyan])[/]")
                 }
                 if spec.default != nil {
-                    metaParts.push(chalk"[dim](default: [bright green]{ty.eval(spec.default.show)}[/bright green])[/]")
+                    meta-parts.push(chalk"[dim](default: [bright green]{ty.eval(spec.default.show)}[/bright green])[/]")
                 }
-                let meta = metaParts.join(' ')
+                let meta = meta-parts.join(' ')
                 entries.push((label, spec.help ?? '', meta))
             }
 
@@ -510,27 +502,27 @@ fn _doParse(cls: _, argv, config) -> _ {
             print()
         }
 
-        fn cmdSummary(name: String) -> String {
-            if let $help = cmdDescs[name] {
+        fn cmd-summary(name: String) -> String {
+            if let $help = cmd-descs[name] {
                 return help
             }
 
             let (_, $ds, _) = doc(ty.eval(cmds[name])) or return ''
-            (_cleanDoc(ds) ?? '').lines()[0] ?? ''
+            (_clean-doc(ds) ?? '').lines()[0] ?? ''
         }
 
         if #cmds > 0 {
-            let entries  = [(name, cmdSummary(name)) for name, _ in cmds]
+            let entries  = [(name, cmd-summary(name)) for name, _ in cmds]
             let cw       = entries.map(\#_[0]).max() ?? 0
             let sections = [
-                (g ?? 'Commands', entries.filter(|(name, _)| -> cmdGroups[name] == g))
-                for g in [nil, *cmdGroups.values().uniq()]
+                (g ?? 'Commands', entries.filter(|(name, _)| -> cmd-groups[name] == g))
+                for g in [nil, *cmd-groups.values().uniq()]
             ]
 
             for (title, members) in sections if #members > 0 {
                 print(chalk"[b bright green]{title}:[/]")
                 for (name, summary) in members {
-                    _printEntry(chalk"[b cyan]{name}[/]", cw, summary, '')
+                    _print-entry(chalk"[b cyan]{name}[/]", cw, summary, '')
                 }
                 print()
             }
@@ -545,9 +537,9 @@ fn _doParse(cls: _, argv, config) -> _ {
     }
 
     let i = 1
-    let subcmdName = nil
-    let subcmdResult = nil
-    let subcmdRest = []
+    let subcmd-name = nil
+    let subcmd-result = nil
+    let subcmd-rest = []
 
     while i < #argv {
         let arg = argv[i]
@@ -556,13 +548,13 @@ fn _doParse(cls: _, argv, config) -> _ {
         match arg {
             '--' => {
                 while i < #argv {
-                    posArgs.push(argv[i])
+                    pos-args.push(argv[i])
                     i += 1
                 }
             },
 
             '-h', '--help' => {
-                showHelp()
+                show-help()
                 os.exit(0)
             },
 
@@ -580,14 +572,14 @@ fn _doParse(cls: _, argv, config) -> _ {
                     die("Missing shell name for {opt('--completions')} (bash, zsh, fish)")
                 }
                 let shell = argv[i]
-                let progName = argv[0].split('/').pop()
-                print(_completions(cls, shell, progName))
+                let prog-name = argv[0].split('/').pop()
+                print(_completions(cls, shell, prog-name))
                 os.exit(0)
             },
 
-            /^--no-([^=]+)$/ :: "no-{$1}" not in byLong => {
+            /^--no-([^=]+)$/ :: "no-{$1}" not in by-long => {
                 let name = $1
-                if let $spec = byLong[name] {
+                if let $spec = by-long[name] {
                     if spec.constraint == Bool {
                         result[spec.name] = false
                         explicit << spec.name
@@ -607,7 +599,7 @@ fn _doParse(cls: _, argv, config) -> _ {
             /^--([^=]+)=(.*)/ => {
                 let name = $1
                 let val = $2
-                if let $spec = byLong[name] {
+                if let $spec = by-long[name] {
                     if spec.count {
                         result[spec.name] = int(val) ?? 0
                         explicit << spec.name
@@ -619,20 +611,20 @@ fn _doParse(cls: _, argv, config) -> _ {
                             die("Invalid boolean for {opt("--{name}")}: '{val}'")
                         }
                     } else if val == '' {
-                        let isArray = spec.repeat
-                        if !isArray {
+                        let is-array = spec.repeat
+                        if !is-array {
                             if let [_] = spec.constraint {
-                                isArray = true
+                                is-array = true
                             }
                         }
-                        if isArray {
+                        if is-array {
                             result[spec.name] = []
                             explicit << spec.name
                         } else {
-                            setValue(spec, val)
+                            set-value(spec, val)
                         }
                     } else {
-                        setValue(spec, val)
+                        set-value(spec, val)
                     }
                 } else {
                     let close = similar(name)
@@ -646,16 +638,16 @@ fn _doParse(cls: _, argv, config) -> _ {
 
             /^--(.+)/ => {
                 let name = $1
-                if let $spec = byLong[name] {
+                if let $spec = by-long[name] {
                     if spec.constraint == Bool && !spec.count {
-                        setFlag(spec)
+                        set-flag(spec)
                     } else if spec.count {
-                        setFlag(spec)
+                        set-flag(spec)
                     } else {
                         if i >= #argv {
                             die("Missing value for {opt("--{name}")}")
                         }
-                        setValue(spec, argv[i])
+                        set-value(spec, argv[i])
                         i += 1
                     }
                 } else {
@@ -673,18 +665,18 @@ fn _doParse(cls: _, argv, config) -> _ {
                 let j = 0
                 while j < #chars {
                     let c = chars[j]
-                    if let $spec = byShort[c] {
+                    if let $spec = by-short[c] {
                         if spec.constraint == Bool && !spec.count {
-                            setFlag(spec)
+                            set-flag(spec)
                             j += 1
                         } else if spec.count {
-                            setFlag(spec)
+                            set-flag(spec)
                             j += 1
                         } else {
                             if j + 1 < #chars {
-                                setValue(spec, chars.slice(j + 1))
+                                set-value(spec, chars.slice(j + 1))
                             } else if i < #argv {
-                                setValue(spec, argv[i])
+                                set-value(spec, argv[i])
                                 i += 1
                             } else {
                                 die("Missing value for {opt("-{c}")}")
@@ -699,19 +691,19 @@ fn _doParse(cls: _, argv, config) -> _ {
 
             _ => {
                 if arg in cmds {
-                    subcmdName = arg
-                    let subArgv = [arg]
+                    subcmd-name = arg
+                    let sub-argv = [arg]
                     while i < #argv {
-                        subArgv.push(argv[i])
+                        sub-argv.push(argv[i])
                         i += 1
                     }
-                    let sub: _ = ty.eval(cmds[arg]).parse(subArgv)
-                    subcmdResult = sub[0]
-                    subcmdRest = sub[1]
+                    let sub: _ = ty.eval(cmds[arg]).parse(sub-argv)
+                    subcmd-result = sub[0]
+                    subcmd-rest = sub[1]
                 } else {
-                    posArgs.push(arg)
-                    if #posArgs > fixed {
-                        posArgs.push(*argv[i;])
+                    pos-args.push(arg)
+                    if #pos-args > fixed {
+                        pos-args.push(*argv[i;])
                         i = #argv
                     }
                 }
@@ -719,30 +711,30 @@ fn _doParse(cls: _, argv, config) -> _ {
         }
     }
 
-    let posIdx = 0
+    let pos-idx = 0
     for spec in positionals {
         if spec.repeat {
             result[spec.name] = result[spec.name] ?? []
-            while posIdx < #posArgs {
-                result[spec.name].push(convert(spec, posArgs[posIdx]))
-                posIdx += 1
+            while pos-idx < #pos-args {
+                result[spec.name].push(convert(spec, pos-args[pos-idx]))
+                pos-idx += 1
             }
-            if posIdx > 0 {
+            if pos-idx > 0 {
                 explicit << spec.name
             }
-        } else if posIdx < #posArgs {
-            result[spec.name] = convert(spec, posArgs[posIdx])
-            posIdx += 1
+        } else if pos-idx < #pos-args {
+            result[spec.name] = convert(spec, pos-args[pos-idx])
+            pos-idx += 1
             explicit << spec.name
         }
     }
 
     for spec in specs if spec.env != nil && spec.name not in explicit {
-        if let $envVal = getenv(spec.env !) {
+        if let $env-val = getenv(spec.env !) {
             if spec.constraint == Bool {
-                result[spec.name] = (envVal in boolish) ? boolish[envVal] : true
+                result[spec.name] = (env-val in boolish) ? boolish[env-val] : true
             } else {
-                result[spec.name] = convert(spec, envVal)
+                result[spec.name] = convert(spec, env-val)
             }
         }
     }
@@ -763,27 +755,27 @@ fn _doParse(cls: _, argv, config) -> _ {
     }
 
     for spec in specs if spec.conflicts != nil && spec.name in explicit {
-        let optName = opt(spec.long ? "--{spec.long}" : "-{spec.short}")
+        let opt-name = opt(spec.long ? "--{spec.long}" : "-{spec.short}")
         for other in spec.conflicts {
             if other in explicit {
-                let otherName = match specs.find(s -> s.name == other) {
+                let other-name = match specs.find(s -> s.name == other) {
                     nil => other,
                     s   => s.long ? "--{s.long}" : "-{s.short}",
                 }
-                die("{optName} cannot be used with {opt(otherName)}")
+                die("{opt-name} cannot be used with {opt(other-name)}")
             }
         }
     }
 
     for spec in specs if spec.requires != nil && spec.name in explicit {
-        let optName = opt(spec.long ? "--{spec.long}" : "-{spec.short}")
+        let opt-name = opt(spec.long ? "--{spec.long}" : "-{spec.short}")
         for other in spec.requires {
             if other not in explicit {
-                let otherName = match specs.find(s -> s.name == other) {
+                let other-name = match specs.find(s -> s.name == other) {
                     nil => other,
                     s   => s.long ? "--{s.long}" : "-{s.short}",
                 }
-                die("{optName} requires {opt(otherName)}")
+                die("{opt-name} requires {opt(other-name)}")
             }
         }
     }
@@ -793,21 +785,21 @@ fn _doParse(cls: _, argv, config) -> _ {
         fields[it.name] = result[it.name]
     }
 
-    if subcmdName != nil {
-        fields['cmd'] = subcmdResult
+    if subcmd-name != nil {
+        fields['cmd'] = subcmd-result
     }
 
-    let restArgs = if subcmdName != nil {
-        subcmdRest
+    let rest-args = if subcmd-name != nil {
+        subcmd-rest
     } else {
-        posArgs.slice(posIdx)
+        pos-args.slice(pos-idx)
     }
 
-    (cls(**fields), restArgs)
+    (cls(**fields), rest-args)
 }
 
 
-fn _optWords(specs: _, version: _) -> _ {
+fn _opt-words(specs: _, version: _) -> _ {
     let words = []
     for spec in specs if !spec.pos {
         if spec.long != nil {
@@ -821,7 +813,7 @@ fn _optWords(specs: _, version: _) -> _ {
     words.join(' ')
 }
 
-fn _posWords(specs: _) -> _ {
+fn _pos-words(specs: _) -> _ {
     let words = []
     for spec in specs if spec.pos && spec.check != nil && spec.check.pred :: Array {
         words += spec.check.pred.map(&str)
@@ -829,7 +821,7 @@ fn _posWords(specs: _) -> _ {
     words.join(' ')
 }
 
-fn _choiceSpecs(specs: _) -> _ {
+fn _choice-specs(specs: _) -> _ {
     let result = []
     for spec in specs if !spec.pos && spec.check != nil && spec.check.pred :: Array {
         let flags = []
@@ -840,28 +832,28 @@ fn _choiceSpecs(specs: _) -> _ {
     result
 }
 
-fn _zshArgSpec(spec: _, version: _, cmdNames: _) -> _ {
+fn _zsh-arg-spec(spec: _, version: _, cmd-names: _) -> _ {
     let result = []
     let desc = chalk.text((spec.help ?? '').lines()[0] ?? '').plain.sub("'", "''").sub('[', '\\[').sub(']', '\\]')
-    let needsVal = spec.constraint != Bool && !spec.count
-    let valAction = if spec.check != nil && spec.check.pred :: Array {
+    let needs-val = spec.constraint != Bool && !spec.count
+    let val-action = if spec.check != nil && spec.check.pred :: Array {
         ': :(' + spec.check.pred.join(' ') + ')'
-    } else if needsVal {
+    } else if needs-val {
         ': :'
     } else {
         ''
     }
     if spec.short != nil {
-        result.push("'-" + spec.short + '[' + desc + ']' + valAction + "'")
+        result.push("'-" + spec.short + '[' + desc + ']' + val-action + "'")
     }
     if spec.long != nil {
-        let eq = needsVal ? '=' : ''
-        result.push("'--" + spec.long + eq + '[' + desc + ']' + valAction + "'")
+        let eq = needs-val ? '=' : ''
+        result.push("'--" + spec.long + eq + '[' + desc + ']' + val-action + "'")
     }
     result
 }
 
-fn _fishOpt(spec: _) -> _ {
+fn _fish-opt(spec: _) -> _ {
     let desc = chalk.text((spec.help ?? '').lines()[0] ?? '').plain.sub("'", "\\'")
     let sf = spec.short != nil ? ' -s ' + spec.short : ''
     let lf = spec.long != nil ? ' -l ' + spec.long : ''
@@ -878,15 +870,15 @@ fn _fishOpt(spec: _) -> _ {
 
 const BASH_COMPLETION_TEMPLATE =
     '''
-    <%= funcName %>() {
+    <%= func-name %>() {
         local cur prev
         COMPREPLY=()
         cur="${COMP_WORDS[COMP_CWORD]}"
         prev="${COMP_WORDS[COMP_CWORD-1]}"
-    <% if #valCases > 0 { %>
+    <% if #val-cases > 0 { %>
 
         case "$prev" in
-    <% for c in valCases { %>
+    <% for c in val-cases { %>
             <%= c.flags %>)
                 COMPREPLY=( $(compgen -W "<%= c.vals %>" -- "$cur") )
                 return 0
@@ -911,9 +903,9 @@ const BASH_COMPLETION_TEMPLATE =
         case "$subcmd" in
     <% for sub in subcmds { %>
             <%= sub.name %>)
-    <% if #sub.valCases > 0 { %>
+    <% if #sub.val-cases > 0 { %>
                 case "$prev" in
-    <% for c in sub.valCases { %>
+    <% for c in sub.val-cases { %>
                     <%= c.flags %>)
                         COMPREPLY=( $(compgen -W "<%= c.vals %>" -- "$cur") )
                         return 0
@@ -922,10 +914,10 @@ const BASH_COMPLETION_TEMPLATE =
                 esac
     <% } %>
                 if [[ "$cur" == -* ]]; then
-                    COMPREPLY=( $(compgen -W "<%= sub.optWords %>" -- "$cur") )
-    <% if sub.posWords { %>
+                    COMPREPLY=( $(compgen -W "<%= sub.opt-words %>" -- "$cur") )
+    <% if sub.pos-words { %>
                 else
-                    COMPREPLY=( $(compgen -W "<%= sub.posWords %>" -- "$cur") )
+                    COMPREPLY=( $(compgen -W "<%= sub.pos-words %>" -- "$cur") )
     <% } %>
                 fi
                 return 0
@@ -935,28 +927,28 @@ const BASH_COMPLETION_TEMPLATE =
     <% } %>
 
         if [[ "$cur" == -* ]]; then
-            COMPREPLY=( $(compgen -W "<%= optWords %>" -- "$cur") )
+            COMPREPLY=( $(compgen -W "<%= opt-words %>" -- "$cur") )
             return 0
         fi
     <% if #subcmds > 0 { %>
 
         COMPREPLY=( $(compgen -W "<%= subcmds.map(\_.name).join(' ') %>" -- "$cur") )
-    <% } else if posWords { %>
+    <% } else if pos-words { %>
 
-        COMPREPLY=( $(compgen -W "<%= posWords %>" -- "$cur") )
+        COMPREPLY=( $(compgen -W "<%= pos-words %>" -- "$cur") )
     <% } %>
     }
-    complete -F <%= funcName %> <%= prog %>
+    complete -F <%= func-name %> <%= prog %>
     '''
 
 const ZSH_COMPLETION_TEMPLATE =
     '''
     #compdef <%= prog %>
 
-    <%= funcName %>() {
+    <%= func-name %>() {
         _arguments \
-    <% for (i, a) in argSpecs.enumerate() { %>
-            <%= a %><%= i < #argSpecs - 1 ? ' \\' : '' %>
+    <% for (i, a) in arg-specs.enumerate() { %>
+            <%= a %><%= i < #arg-specs - 1 ? ' \\' : '' %>
     <% } %>
     <% if #subcmds > 0 { %>
 
@@ -966,8 +958,8 @@ const ZSH_COMPLETION_TEMPLATE =
     <% for sub in subcmds { %>
                     <%= sub.name %>)
                         _arguments \
-    <% for (i, a) in sub.argSpecs.enumerate() { %>
-                            <%= a %><%= i < #sub.argSpecs - 1 ? ' \\' : '' %>
+    <% for (i, a) in sub.arg-specs.enumerate() { %>
+                            <%= a %><%= i < #sub.arg-specs - 1 ? ' \\' : '' %>
     <% } %>
                         ;;
     <% } %>
@@ -977,7 +969,7 @@ const ZSH_COMPLETION_TEMPLATE =
     <% } %>
     }
 
-    compdef <%= funcName %> <%= prog %>
+    compdef <%= func-name %> <%= prog %>
     '''
 
 const FISH_COMPLETION_TEMPLATE =
@@ -985,7 +977,7 @@ const FISH_COMPLETION_TEMPLATE =
     <% for o in opts { %>
     complete -c <%= "{prog}{cond}{o.sf}{o.lf}" %> -d '<%= o.desc %>'<%= o.suffix %>
     <% } %>
-    <% for pa in posArgs { %>
+    <% for pa in pos-args { %>
     complete -c <%= "{prog}{cond}" %> -f -a '<%= pa.vals %>'<%= pa.desc ? " -d '" + pa.desc + "'" : '' %>
     <% } %>
     complete -c <%= "{prog}{cond}" %> -l help -d 'Show help'
@@ -997,7 +989,7 @@ const FISH_COMPLETION_TEMPLATE =
     <% for o in sub.opts { %>
     complete -c <%= prog %> -n '__fish_seen_subcommand_from <%= sub.name %>'<%= "{o.sf}{o.lf}" %> -d '<%= o.desc %>'<%= o.suffix %>
     <% } %>
-    <% for pa in sub.posArgs { %>
+    <% for pa in sub.pos-args { %>
     complete -c <%= prog %> -n '__fish_seen_subcommand_from <%= sub.name %>' -f -a '<%= pa.vals %>'<%= pa.desc ? " -d '" + pa.desc + "'" : '' %>
     <% } %>
     complete -c <%= prog %> -n '__fish_seen_subcommand_from <%= sub.name %>' -l help -d 'Show help'
@@ -1007,54 +999,54 @@ const FISH_COMPLETION_TEMPLATE =
     <% } %>
     '''
 
-fn _bashComplete(specs: _, cmds: _, version: _, prog: _) -> _ {
-    let funcName = '__' + prog.sub(/[^a-zA-Z0-9]/, '_') + '_completions'
-    let optWords = _optWords(specs, version)
-    let posWords = _posWords(specs)
-    let valCases = _choiceSpecs(specs)
+fn _bash-complete(specs: _, cmds: _, version: _, prog: _) -> _ {
+    let func-name = '__' + prog.sub(/[^a-zA-Z0-9]/, '_') + '_completions'
+    let opt-words = _opt-words(specs, version)
+    let pos-words = _pos-words(specs)
+    let val-cases = _choice-specs(specs)
     let subcmds = []
     for cn, ce in cmds {
         let cc: _ = ty.eval(ce)
         let ss: _ = cc.info()
         let sv: _ = cc.version()
-        subcmds.push({name: cn, valCases: _choiceSpecs(ss), optWords: _optWords(ss, sv), posWords: _posWords(ss)})
+        subcmds.push({name: cn, val-cases: _choice-specs(ss), opt-words: _opt-words(ss, sv), pos-words: _pos-words(ss)})
     }
     let render = ety.compile(BASH_COMPLETION_TEMPLATE)
-    render(**{funcName, valCases, subcmds, optWords, posWords, prog}).trim()
+    render(**{func-name, val-cases, subcmds, opt-words, pos-words, prog}).trim()
 }
 
-fn _zshPosArgSpec(spec: _, idx: Int) -> _ {
+fn _zsh-pos-arg-spec(spec: _, idx: Int) -> _ {
     let label = (spec.long ?? lisp(spec.name)).upper().sub('-', '_')
     let desc = chalk.text((spec.help ?? '').lines()[0] ?? '').plain.sub("'", "''").sub('[', '\\[').sub(']', '\\]')
-    let valAction = if spec.check != nil && spec.check.pred :: Array {
+    let val-action = if spec.check != nil && spec.check.pred :: Array {
         ':(' + spec.check.pred.join(' ') + ')'
     } else {
         ': '
     }
     let prefix = spec.repeat ? "'*" : "'{idx}"
-    return "{prefix}:{label}{valAction}'"
+    return "{prefix}:{label}{val-action}'"
 }
 
-fn _zshComplete(specs: _, cmds: _, version: _, prog: _) -> _ {
-    let funcName = '_' + prog.sub(/[^a-zA-Z0-9]/, '_')
+fn _zsh-complete(specs: _, cmds: _, version: _, prog: _) -> _ {
+    let func-name = '_' + prog.sub(/[^a-zA-Z0-9]/, '_')
     let opts = specs.filter(\!_.pos)
     let poss = specs.filter(&.pos)
-    let cmdNames = [n for n, _ in cmds]
+    let cmd-names = [n for n, _ in cmds]
 
-    let argSpecs = []
+    let arg-specs = []
     for opts {
-        argSpecs += _zshArgSpec(it, version, cmdNames)
+        arg-specs += _zsh-arg-spec(it, version, cmd-names)
     }
-    argSpecs.push("'--help[Show help]'")
+    arg-specs.push("'--help[Show help]'")
     if version != nil {
-        argSpecs.push("'--version[Show version]'")
+        arg-specs.push("'--version[Show version]'")
     }
-    if #cmdNames > 0 {
-        argSpecs.push("'1:command:({cmdNames.join(' ')})'")
-        argSpecs.push("'*::arg:->args'")
+    if #cmd-names > 0 {
+        arg-specs.push("'1:command:({cmd-names.join(' ')})'")
+        arg-specs.push("'*::arg:->args'")
     } else {
         for (i, spec) in poss.enumerate() {
-            argSpecs.push(_zshPosArgSpec(spec, i + 1))
+            arg-specs.push(_zsh-pos-arg-spec(spec, i + 1))
         }
     }
 
@@ -1063,40 +1055,40 @@ fn _zshComplete(specs: _, cmds: _, version: _, prog: _) -> _ {
         let cc: _ = ty.eval(ce)
         let ss: _ = cc.info()
         let sv: _ = cc.version()
-        let subOpts = ss.filter(\!_.pos)
-        let subPoss = ss.filter(&.pos)
-        let subArgSpecs = []
-        for subOpts {
-            subArgSpecs += _zshArgSpec(it, sv, [])
+        let sub-opts = ss.filter(\!_.pos)
+        let sub-poss = ss.filter(&.pos)
+        let sub-arg-specs = []
+        for sub-opts {
+            sub-arg-specs += _zsh-arg-spec(it, sv, [])
         }
-        subArgSpecs.push("'--help[Show help]'")
+        sub-arg-specs.push("'--help[Show help]'")
         if sv != nil {
-            subArgSpecs.push("'--version[Show version]'")
+            sub-arg-specs.push("'--version[Show version]'")
         }
-        for (i, spec) in subPoss.enumerate() {
-            subArgSpecs.push(_zshPosArgSpec(spec, i + 1))
+        for (i, spec) in sub-poss.enumerate() {
+            sub-arg-specs.push(_zsh-pos-arg-spec(spec, i + 1))
         }
-        subcmds.push({name: cn, argSpecs: subArgSpecs})
+        subcmds.push({name: cn, arg-specs: sub-arg-specs})
     }
 
     let render = ety.compile(ZSH_COMPLETION_TEMPLATE)
-    render(**{funcName, argSpecs, subcmds, prog}).trim()
+    render(**{func-name, arg-specs, subcmds, prog}).trim()
 }
 
-fn _fishComplete(specs: _, cmds: _, version: _, prog: _) -> _ {
-    let cmdNames = [n for n, _ in cmds]
-    let hasCmds = #cmdNames > 0
-    let cond = hasCmds ? " -n '__fish_use_subcommand'" : ''
+fn _fish-complete(specs: _, cmds: _, version: _, prog: _) -> _ {
+    let cmd-names = [n for n, _ in cmds]
+    let has-cmds = #cmd-names > 0
+    let cond = has-cmds ? " -n '__fish_use_subcommand'" : ''
 
     let opts = []
     for specs.filter(\!_.pos) {
-        opts.push(_fishOpt(it))
+        opts.push(_fish-opt(it))
     }
 
-    let posArgs = []
+    let pos-args = []
     for spec in specs if spec.pos && spec.check != nil && spec.check.pred :: Array {
         let desc = chalk.text((spec.help ?? '').lines()[0] ?? '').plain.sub("'", "\\'")
-        posArgs.push({vals: spec.check.pred.join(' '), desc: desc})
+        pos-args.push({vals: spec.check.pred.join(' '), desc: desc})
     }
 
     let subcmds = []
@@ -1104,46 +1096,46 @@ fn _fishComplete(specs: _, cmds: _, version: _, prog: _) -> _ {
         let cc: _ = ty.eval(ce)
         let ss: _ = cc.info()
         let sv: _ = cc.version()
-        let subOpts = []
+        let sub-opts = []
         for ss.filter(\!_.pos) {
-            subOpts.push(_fishOpt(it))
+            sub-opts.push(_fish-opt(it))
         }
-        let subPosArgs = []
+        let sub-pos-args = []
         for spec in ss if spec.pos && spec.check != nil && spec.check.pred :: Array {
             let desc = chalk.text((spec.help ?? '').lines()[0] ?? '').plain.sub("'", "\\'")
-            subPosArgs.push({vals: spec.check.pred.join(' '), desc: desc})
+            sub-pos-args.push({vals: spec.check.pred.join(' '), desc: desc})
         }
-        subcmds.push({name: cn, opts: subOpts, posArgs: subPosArgs, version: sv})
+        subcmds.push({name: cn, opts: sub-opts, pos-args: sub-pos-args, version: sv})
     }
 
     let render = ety.compile(FISH_COMPLETION_TEMPLATE)
-    render(**{opts, posArgs, cond, subcmds, version, prog}).trim()
+    render(**{opts, pos-args, cond, subcmds, version, prog}).trim()
 }
 
-fn _completions(cls, shell, progName) -> _ {
+fn _completions(cls, shell, prog-name) -> _ {
     let specs   = cls.info()
     let cmds    = cls.cmds()
     let version = cls.version()
 
     match shell {
-        'bash' => _bashComplete(specs, cmds, version, progName),
-        'zsh'  => _zshComplete(specs, cmds, version, progName),
-        'fish' => _fishComplete(specs, cmds, version, progName),
+        'bash' => _bash-complete(specs, cmds, version, prog-name),
+        'zsh'  => _zsh-complete(specs, cmds, version, prog-name),
+        'fish' => _fish-complete(specs, cmds, version, prog-name),
         _      => ''
     }
 }
 
-fn _withChecks(args: Array[_], *preds: _) -> Array[_] {
+fn _with-checks(args: Array[_], *preds: _) -> Array[_] {
     [
         arg.check ? {*arg, check: {*arg.check, pred}} : arg
         for (arg, pred) in args.zip(preds)
     ]
 }
 
-fn _infoBody(args: Array[_]) -> AST {
+fn _info-body(args: Array[_]) -> AST {
     let specs = [arg.check ? {*arg, check: {src: arg.check.src}} : arg for arg in args]
     ty.Call(
-        func: $$[ $$::(_withChecks) $$],
+        func: $$[ $$::(_with-checks) $$],
         args: [
             ty.Arg(arg: ty.Value(specs)),
             *(ty.Arg(arg: arg.check.?pred ?? $$[ nil $$]) for arg in args)
@@ -1178,8 +1170,8 @@ pub macro clap! {
 
     let args = []
     let cmds = %{}
-    let cmdHelps = %{}
-    let cmdGroups = %{}
+    let cmd-helps = %{}
+    let cmd-groups = %{}
 
     let group = nil
 
@@ -1212,7 +1204,7 @@ pub macro clap! {
 
         if peek(0).type == 'comment' {
             next()
-            help = _cleanDoc(peek(-1).comment)
+            help = _clean-doc(peek(-1).comment)
         }
 
         let name = peek(0).id
@@ -1234,10 +1226,10 @@ pub macro clap! {
 
             cmds[sub] = parser
             if help != nil {
-                cmdHelps[sub] = help
+                cmd-helps[sub] = help
             }
             if group != nil {
-                cmdGroups[sub] = group
+                cmd-groups[sub] = group
             }
 
             continue
@@ -1245,11 +1237,11 @@ pub macro clap! {
 
         next()
 
-        let constraintExpr = expr(2)
-        let constraint = ty.eval(constraintExpr)
+        let constraint-expr = expr(2)
+        let constraint = ty.eval(constraint-expr)
         short = name[0]
         long = lisp(name)
-        let autoShort = true
+        let auto-short = true
 
         while peek(0).type == ',' {
             next()
@@ -1266,7 +1258,7 @@ pub macro clap! {
                 'short' => {
                     next()
                     short = match ty.eval(expr(1)) { None => nil, x => x }
-                    autoShort = false
+                    auto-short = false
                 },
 
                 'long' => {
@@ -1280,7 +1272,7 @@ pub macro clap! {
                         next()
                         next()
                         let (p, s) = stmt(0, raw=true)
-                        default = {val: s, show: ty.String(sourceOf(p))}
+                        default = {val: s, show: ty.String(source-of(p))}
                         next()
                     } else {
                         let e = expr(0)
@@ -1320,8 +1312,8 @@ pub macro clap! {
 
                 'check' => {
                     next()
-                    let checkExpr = expr(1)
-                    check = {pred: checkExpr, src: sourceOf(checkExpr)}
+                    let check-expr = expr(1)
+                    check = {pred: check-expr, src: source-of(check-expr)}
                 },
 
                 'hidden' => {
@@ -1364,52 +1356,52 @@ pub macro clap! {
         }
 
         args.push({
-            name, constraint, constraintExpr, help, conv,
+            name, constraint, constraint-expr, help, conv,
             short, long, default, required, env, pos, repeat,
             count, min, check, hidden, placeholder,
-            conflicts, requires, group, delim, aliases, autoShort
+            conflicts, requires, group, delim, aliases, auto-short
         })
     }
 
-    args = _settleShorts(name, args)
+    args = _settle-shorts(name, args)
 
-    let classFields = []
+    let class-fields = []
     for arg in args {
-        let fieldType = nil
-        let ce = arg.constraintExpr
+        let field-type = nil
+        let ce = arg.constraint-expr
 
         if arg.count {
-            fieldType = $$[ $$::(Int) $$]
+            field-type = $$[ $$::(Int) $$]
         } else if arg.constraint == Bool {
-            fieldType = ce
+            field-type = ce
         } else if arg.repeat {
-            fieldType = match arg.constraint {
+            field-type = match arg.constraint {
                 [_] => ce,
                 _   => $$[ [$$ce] $$]
             }
         } else if let [_] = arg.constraint {
-            fieldType = ce
+            field-type = ce
         } else if arg.required || arg.default != nil {
-            fieldType = ce
+            field-type = ce
         } else {
-            fieldType = $$[ $$ce | nil $$]
+            field-type = $$[ $$ce | nil $$]
         }
 
-        classFields.push(ty.Id(name: arg.name, constraint: fieldType))
+        class-fields.push(ty.Id(name: arg.name, constraint: field-type))
     }
 
     const {mod, *} = ty.ctx()
 
     if #cmds > 0 {
-        let cmdTypes = [__types["{mod}.{sub}"] ?? $$[_$$] for sub in cmds]
-        cmdTypes.push($$[ nil $$])
-        classFields.push(ty.Id(name: 'cmd', constraint: ty.Union(cmdTypes)))
+        let cmd-types = [__types["{mod}.{sub}"] ?? $$[_$$] for sub in cmds]
+        cmd-types.push($$[ nil $$])
+        class-fields.push(ty.Id(name: 'cmd', constraint: ty.Union(cmd-types)))
     }
 
-    let clsType = ty.Id(name: name)
-    let retType = $$[ ($$clsType, [$$::(String)]) $$]
+    let cls-type = ty.Id(name: name)
+    let ret-type = $$[ ($$cls-type, [$$::(String)]) $$]
 
-    let parseFn = ty.Func(
+    let parse-fn = ty.Func(
         name: 'parse',
         params: [
             ty.Param(
@@ -1423,20 +1415,20 @@ pub macro clap! {
                 default: $$[ nil $$]
             )
         ],
-        rt: retType,
-        body: $$[ $$::(_doParse)(self, argv, config) $$]
+        rt: ret-type,
+        body: $$[ $$::(_do-parse)(self, argv, config) $$]
     )
 
-    let getCmds     = ty.Func(name: 'cmds',     body: ty.Value(cmds))
-    let getCmdHelps = ty.Func(name: 'cmdHelps', body: ty.Value(cmdHelps))
-    let getCmdGroups = ty.Func(name: 'cmdGroups', body: ty.Value(cmdGroups))
-    let info        = ty.Func(name: 'info',     body: _infoBody(args))
+    let get-cmds     = ty.Func(name: 'cmds',     body: ty.Value(cmds))
+    let get-cmd-helps = ty.Func(name: 'cmd-helps', body: ty.Value(cmd-helps))
+    let get-cmd-groups = ty.Func(name: 'cmd-groups', body: ty.Value(cmd-groups))
+    let info        = ty.Func(name: 'info',     body: _info-body(args))
     let version     = ty.Func(name: 'version',  body: ty.Value(version))
 
-    let defaultProgName = lisp(name)
-    let completionsFn = ty.Func(
+    let default-prog-name = lisp(name)
+    let completions-fn = ty.Func(
         name: 'completions',
-        params: ['shell', ty.Param(name: 'name', default: ty.String(defaultProgName))],
+        params: ['shell', ty.Param(name: 'name', default: ty.String(default-prog-name))],
         body: $$[ $$::(_completions)(self, shell, name) $$]
     )
 
@@ -1444,11 +1436,11 @@ pub macro clap! {
 
     let cls = ty.Class(
         name: name,
-        fields: classFields,
-        static-methods: [info, getCmds, getCmdHelps, getCmdGroups, version, parseFn, completionsFn]
+        fields: class-fields,
+        static-methods: [info, get-cmds, get-cmd-helps, get-cmd-groups, version, parse-fn, completions-fn]
     )
 
-    __types["{mod}.{lisp(name)}"] = clsType
+    __types["{mod}.{lisp(name)}"] = cls-type
 
     cls
 }

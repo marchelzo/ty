@@ -671,7 +671,7 @@ TY_BUILTIN(ssl_ctx_sni)
 {
         Ctx *c = CTX(ctx);
 
-        SniSelectId = M_ID("sniSelect");
+        SniSelectId = M_ID("sni-select");
         O.SSL_CTX_callback_ctrl(c->ctx, SSL_CTRL_SET_TLSEXT_SERVERNAME_CB, (void (*)(void))sni_select);
 
         return NIL;

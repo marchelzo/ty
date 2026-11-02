@@ -757,7 +757,7 @@ array_sort(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_next_permutation(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.nextPermutation()", 0);
+        ASSERT_ARGC("Array.next-permutation()", 0);
 
         Array *xs = array->array;
 
@@ -789,7 +789,7 @@ array_next_permutation(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_take_while_mut(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.takeWhile!()", 1);
+        ASSERT_ARGC("Array.take-while!()", 1);
 
         Value f = ARG(0);
 
@@ -815,7 +815,7 @@ array_take_while_mut(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_take_while(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.takeWhile()", 1);
+        ASSERT_ARGC("Array.take-while()", 1);
 
         Value f = ARG(0);
 
@@ -845,7 +845,7 @@ array_take_while(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_drop_while_mut(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.dropWhile!()", 1);
+        ASSERT_ARGC("Array.drop-while!()", 1);
 
         Value f = ARG(0);
 
@@ -876,7 +876,7 @@ array_drop_while_mut(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_drop_while(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.dropWhile()", 1);
+        ASSERT_ARGC("Array.drop-while()", 1);
 
         Value f = ARG(0);
 
@@ -1091,7 +1091,7 @@ array_join(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_consume_while(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.consumeWhile()", 2);
+        ASSERT_ARGC("Array.consume-while()", 2);
 
         Value f = ARG(0);
         Value p = ARG(1);
@@ -1299,7 +1299,7 @@ array_min(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_min_by(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.minBy()", 1);
+        ASSERT_ARGC("Array.min-by()", 1);
 
         if (vN(*array->array) == 0) {
                 return NIL;
@@ -1374,7 +1374,7 @@ array_max(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_max_by(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.maxBy()", 1);
+        ASSERT_ARGC("Array.max-by()", 1);
 
         if (vN(*array->array) == 0) {
                 return NIL;
@@ -1615,7 +1615,7 @@ array_bsearch_strict(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_search_by(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.searchBy()", 1);
+        ASSERT_ARGC("Array.search-by()", 1);
 
         Value pred = ARG(0);
 
@@ -1636,7 +1636,7 @@ array_search_by(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_searchr_by(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.searchrBy()", 1);
+        ASSERT_ARGC("Array.searchr-by()", 1);
 
         Value pred = ARG(0);
 
@@ -2048,7 +2048,7 @@ array_count(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_count_by(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.countBy()", 1);
+        ASSERT_ARGC("Array.count-by()", 1);
 
         Value pred = ARG(0);
 
@@ -2305,7 +2305,7 @@ array_rotate(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_sort_on(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.sortOn()", 1);
+        ASSERT_ARGC("Array.sort-on()", 1);
 
         Value f = ARG(0);
         if (!CALLABLE(f)) {
@@ -2324,7 +2324,7 @@ array_sort_on(Ty *ty, Value *array, int argc, Value *kwargs)
 static Value
 array_sort_by(Ty *ty, Value *array, int argc, Value *kwargs)
 {
-        ASSERT_ARGC("Array.sortBy()", 1);
+        ASSERT_ARGC("Array.sort-by()", 1);
 
         Value f = ARG(0);
         if (!CALLABLE(f)) {
@@ -2404,14 +2404,14 @@ DEFINE_METHOD_TABLE(
         { .name = "clone",             .func = array_clone                   },
         { .name = "compact",           .func = array_compact_no_mut          },
         { .name = "compact!",          .func = array_compact                 },
-        { .name = "consumeWhile",      .func = array_consume_while           },
+        { .name = "consume-while",     .func = array_consume_while           },
         { .name = "contains?",         .func = array_contains                },
         { .name = "count",             .func = array_count                   },
-        { .name = "countBy",           .func = array_count_by                },
+        { .name = "count-by",          .func = array_count_by                },
         { .name = "drop",              .func = array_drop                    },
         { .name = "drop!",             .func = array_drop_mut                },
-        { .name = "dropWhile",         .func = array_drop_while              },
-        { .name = "dropWhile!",        .func = array_drop_while_mut          },
+        { .name = "drop-while",        .func = array_drop_while              },
+        { .name = "drop-while!",       .func = array_drop_while_mut          },
         { .name = "each",              .func = array_each                    },
         { .name = "enumerate",         .func = array_enumerate_no_mut        },
         { .name = "enumerate!",        .func = array_enumerate               },
@@ -2424,10 +2424,10 @@ DEFINE_METHOD_TABLE(
         { .name = "foldr",             .func = array_fold_right              },
         { .name = "group",             .func = array_group_no_mut            },
         { .name = "group!",            .func = array_group                   },
-        { .name = "groupBy",           .func = array_group_by_no_mut         },
-        { .name = "groupBy!",          .func = array_group_by                },
-        { .name = "groupsOf",          .func = array_groups_of_no_mut        },
-        { .name = "groupsOf!",         .func = array_groups_of               },
+        { .name = "group-by",          .func = array_group_by_no_mut         },
+        { .name = "group-by!",         .func = array_group_by                },
+        { .name = "groups-of",         .func = array_groups_of_no_mut        },
+        { .name = "groups-of!",        .func = array_groups_of               },
         { .name = "insert",            .func = array_insert                  },
         { .name = "insort",            .func = array_insort                  },
         { .name = "insortr",           .func = array_insortr                 },
@@ -2438,11 +2438,11 @@ DEFINE_METHOD_TABLE(
         { .name = "map",               .func = array_map_no_mut              },
         { .name = "map!",              .func = array_map                     },
         { .name = "max",               .func = array_max                     },
-        { .name = "maxBy",             .func = array_max_by                  },
+        { .name = "max-by",            .func = array_max_by                  },
         { .name = "min",               .func = array_min                     },
-        { .name = "minBy",             .func = array_min_by                  },
-        { .name = "nextPermutation",   .func = array_next_permutation_no_mut },
-        { .name = "nextPermutation!",  .func = array_next_permutation        },
+        { .name = "min-by",            .func = array_min_by                  },
+        { .name = "next-permutation",  .func = array_next_permutation_no_mut },
+        { .name = "next-permutation!", .func = array_next_permutation        },
         { .name = "nub",               .func = array_nub_no_mut              },
         { .name = "nub!",              .func = array_nub                     },
         { .name = "partition",         .func = array_partition_no_mut        },
@@ -2463,9 +2463,9 @@ DEFINE_METHOD_TABLE(
         { .name = "scanr",             .func = array_scan_right_no_mut       },
         { .name = "scanr!",            .func = array_scan_right              },
         { .name = "search",            .func = array_search                  },
-        { .name = "searchBy",          .func = array_search_by               },
+        { .name = "search-by",         .func = array_search_by               },
         { .name = "searchr",           .func = array_searchr                 },
-        { .name = "searchrBy",         .func = array_searchr_by              },
+        { .name = "searchr-by",        .func = array_searchr_by              },
         { .name = "set",               .func = array_set                     },
         { .name = "shuffle",           .func = array_shuffle_no_mut          },
         { .name = "shuffle!",          .func = array_shuffle                 },
@@ -2473,18 +2473,18 @@ DEFINE_METHOD_TABLE(
         { .name = "slice!",            .func = array_splice                  },
         { .name = "sort",              .func = array_sort_no_mut             },
         { .name = "sort!",             .func = array_sort                    },
-        { .name = "sortBy",            .func = array_sort_by_no_mut          },
-        { .name = "sortBy!",           .func = array_sort_by                 },
-        { .name = "sortOn",            .func = array_sort_on_no_mut          },
-        { .name = "sortOn!",           .func = array_sort_on                 },
+        { .name = "sort-by",           .func = array_sort_by_no_mut          },
+        { .name = "sort-by!",          .func = array_sort_by                 },
+        { .name = "sort-on",           .func = array_sort_on_no_mut          },
+        { .name = "sort-on!",          .func = array_sort_on                 },
         { .name = "splice",            .func = array_splice                  },
         { .name = "split",             .func = array_split_at                },
         { .name = "sum",               .func = array_sum                     },
         { .name = "swap",              .func = array_swap                    },
         { .name = "take",              .func = array_take                    },
         { .name = "take!",             .func = array_take_mut                },
-        { .name = "takeWhile",         .func = array_take_while              },
-        { .name = "takeWhile!",        .func = array_take_while_mut          },
+        { .name = "take-while",        .func = array_take_while              },
+        { .name = "take-while!",       .func = array_take_while_mut          },
         { .name = "tally",             .func = array_tally                   },
         { .name = "tuple",             .func = array_tuple                   },
         { .name = "uniq",              .func = array_uniq_no_mut             },

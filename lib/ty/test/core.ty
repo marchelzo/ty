@@ -128,22 +128,6 @@ pub fn leave-test() {
     }
 }
 
-pub fn camel-name(name: String) -> String {
-    let parts = name.split('-')
-    let tail = parts[1;].map(p -> "{p[;1].upper()}{p[1;]}")
-    [parts[0], *tail].join('')
-}
-
-pub fn kebab-name(name: String) -> String {
-    let out: Array[String] = []
-    for ch; i in name.chars() {
-        let hump? = i > 0
-                 && ch.match?(/^[A-Z]$/)
-                 && name[i - 1].match?(/^[a-z0-9]$/)
-        out.push(hump? ? "-{ch.lower()}" : ch)
-    }
-    out.join('')
-}
 
 fn func-name(f: Any) -> String {
     match f {
@@ -236,7 +220,7 @@ pub fn fixture[F](f: F, scope: String = 'test', name: ?String = nil) -> F {
             "@fixture: scope must be 'test' or 'file', not '{scope}'"
         )
     }
-    let key = camel-name(name ?? func-name(f))
+    let key = name ?? func-name(f)
     FIXTURES[key] = Fixture(key, f, scope)
     SPECIAL[f] = 'fixture'
     f
@@ -263,7 +247,7 @@ pub fn after-all[F](f: F) -> F {
 }
 
 pub fn fixture-for(name: String) -> ?Fixture {
-    FIXTURES[camel-name(name)]
+    FIXTURES[name]
 }
 
 pub fn hooks(kind: String) -> Array[Any] {

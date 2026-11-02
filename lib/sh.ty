@@ -45,8 +45,8 @@ fn __run(
     input: Blob | String | nil = nil,
     timeout: ?time::Timeout = nil,
     signal: Int = os.SIGTERM,
-    combineOutput: Bool = false,
-    shareStderr: Bool = false,
+    combine-output: Bool = false,
+    share-stderr: Bool = false,
     chdir: Int | String | Blob | nil = nil,
     env: Dict[String, String] | nil = nil,
     rlimits: Dict[Int, Int | (Int, Int)] | nil = nil,
@@ -56,8 +56,8 @@ fn __run(
     pdeathsig: ?Int = nil,
     hook: ((Blob, Blob, Int, Int | nil) -> Bool) | nil = nil
 ) -> CmdResult {
-    let stderr = combineOutput ? os.SPAWN_MERGED_STDERR
-               : shareStderr   ? os.SPAWN_INHERIT
+    let stderr = combine-output ? os.SPAWN_MERGED_STDERR
+               : share-stderr   ? os.SPAWN_INHERIT
                :                 os.SPAWN_PIPE
 
     let p = os.spawn(

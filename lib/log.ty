@@ -84,7 +84,6 @@ import ty
 import ty.mod
 import ty.coro as co
 import ty.token as tok
-import ty.lex as lex
 import ty.parse as parse
 import os
 import errno
@@ -1908,10 +1907,6 @@ __FORK_HOOKS__.push(after-fork)
 
 let COMPILE_MAX = parse-level(getenv('TY_LOG_MAX')) ?? TRACE
 
-fn raw(t: _) -> String {
-    lex.state().source.bslice(t.start.byte, t.end.byte - t.start.byte)
-}
-
 fn site-name() -> String {
     module-key(ty.mod.name())
 }
@@ -1930,7 +1925,7 @@ fn parse-args() -> {msg: _, keys: Array[String], vals: Array[_], opts: Dict[Stri
         let t = tok.peek()
         if t.type == '@' {
             tok.next()
-            let name = raw(tok.next())
+            let name = tok.next().id
             if tok.peek().type == ':' {
                 tok.next()
                 opts[name] = parse.expr(0)
@@ -1938,12 +1933,12 @@ fn parse-args() -> {msg: _, keys: Array[String], vals: Array[_], opts: Dict[Stri
                 opts[name] = ty.Bool(true)
             }
         } else if t.type == 'id' && t.module == nil && tok.peek(1).type == ':' {
-            let name = raw(tok.next())
+            let name = tok.next().id
             tok.next()
             keys.push(name)
             vals.push(parse.expr(0))
         } else if positional > 0 && t.type == 'id' && t.module == nil && tok.peek(1).type in [',', ')'] {
-            keys.push(raw(t))
+            keys.push(t.id)
             vals.push(parse.expr(0))
         } else if positional == 0 {
             msg = parse.expr(0)
