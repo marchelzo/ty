@@ -188,7 +188,7 @@ class Kernel {
 }
 
 fn instant(stamp: Int) -> Instant {
-    Time(stamp, time.CLOCK_MONOTONIC)
+    Time(time.CLOCK_MONOTONIC, stamp)
 }
 
 class Cell {

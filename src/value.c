@@ -779,25 +779,33 @@ show_impl(
                 case VALUE_DURATION:
                 case VALUE_TIMEDELTA:
                         if (color) {
-                                sxdf(&buf, "%s", TERM(93));
-                        }
-                        ChronoShowDuration(ty, &buf, v.ns);
-                        if (color) {
-                                sxdf(&buf, "%s", TERM(0));
+                                sxdf(&buf, "%s%s%s", TERM(95), ChronoShowDuration(ty, v.ns), TERM(0));
+                        } else {
+                                sxdf(&buf, "%s", ChronoShowDuration(ty, v.ns));
                         }
                         break;
 
                 case VALUE_TIME:
                         if (color) {
-                                sxdf(&buf, "%s", TERM(93));
-                        }
-                        if (flags & TY_SHOW_REPR) {
-                                ChronoShowTime(ty, &buf, v.ns, v.clk);
+                                sxdf(
+                                        &buf,
+                                        "%sTime(%s%s%s, %s%"PRIi64"%s)%s",
+                                        TERM(93),
+                                        TERM(96),
+                                        ChronoClockName(v.clk) ?: sfmt("%"PRIi64, (i64)v.clk),
+                                        TERM(93),
+                                        TERM(95),
+                                        v.ns,
+                                        TERM(93),
+                                        TERM(0)
+                                );
                         } else {
-                                ChronoShowText(ty, &buf, v.ns, v.clk);
-                        }
-                        if (color) {
-                                sxdf(&buf, "%s", TERM(0));
+                                sxdf(
+                                        &buf,
+                                        "Time(%s, %"PRIi64")",
+                                        ChronoClockName(v.clk) ?: sfmt("%"PRIi64, (i64)v.clk),
+                                        v.ns
+                                );
                         }
                         break;
 
@@ -3006,9 +3014,13 @@ ConstructPrimitive(Ty *ty, int class_id, int argc, Value *kwargs)
                 return builtin_heap(ty, argc, kwargs);
 
         case CLASS_TIME:
+                return ChronoNewTime(ty, argc);
+
         case CLASS_DURATION:
+                return ChronoNewDuration(ty, argc);
+
         case CLASS_TIMEDELTA:
-                return ChronoConstruct(ty, class_id, argc);
+                return ChronoNewTimeDelta(ty, argc);
 
         case CLASS_QUEUE:
                 return builtin_queue(ty, argc, kwargs);

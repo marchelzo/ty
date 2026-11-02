@@ -393,6 +393,7 @@ struct t2_checker {
         T2Type            argument_failure_expected;
         char const       *argument_failure_parameter;
         char const       *argument_parameter;
+        T2TypeList        opened;
         unsigned          muted;
         unsigned          unsafe;
         unsigned          recording;
@@ -1717,30 +1718,43 @@ primitive_named(T2Checker *checker, char const *name)
         return T2_TYPE_INVALID;
 }
 
-static T2Type
-literal_symbol_type(T2Checker *checker, Symbol const *symbol)
+static T2Binding *
+ensure_resolved_binding(T2Checker *checker, Symbol const *symbol);
+
+inline static bool
+SymbolIsConstValue(Symbol const *symbol)
 {
-        CompilerLiteral literal;
-        if (!compiler_symbol_literal(symbol, &literal)) {
+        u32 const NotValue = SYM_CLASS
+                           | SYM_TAG
+                           | SYM_FUNCTION
+                           | SYM_MACRO
+                           | SYM_FUN_MACRO
+                           | SYM_NAMESPACE
+                           | SYM_TYPE_VAR
+                           | SYM_TYPE_ALIAS
+                           | SYM_TYPE_FUNCTION;
+
+        return (symbol != NULL)
+            && SymbolIsConst(symbol)
+            && ((symbol->flags & NotValue) == 0);
+}
+
+static T2Type
+constant_type(T2Checker *checker, Symbol const *symbol)
+{
+        if (!SymbolIsConstValue(symbol)) {
                 return T2_TYPE_INVALID;
         }
 
-        switch (literal.kind) {
-        case COMPILER_LITERAL_INTEGER:
-                return t2_literal_int(checker->universe, literal.integer);
-        case COMPILER_LITERAL_BOOLEAN:
-                return t2_literal_bool(checker->universe, literal.boolean);
-        case COMPILER_LITERAL_STRING:
-                return t2_literal_string_n(
-                        checker->universe,
-                        (char const *)literal.string,
-                        literal.string_length
-                );
-        case COMPILER_LITERAL_NONE:
-                break;
+        if (symbol->type != T2_TYPE_INVALID) {
+                return symbol->type;
         }
 
-        return T2_TYPE_INVALID;
+        T2Binding const *binding = ensure_resolved_binding(checker, symbol);
+
+        return (binding == NULL || !binding->initialized)
+             ? T2_TYPE_INVALID
+             : binding->type;
 }
 
 static T2Nominal *
@@ -3199,8 +3213,8 @@ static Expr const *
 type_reference_leaf(Expr const *source)
 {
         Expr const *expression = (source == NULL) ? NULL : unfurl(source);
-        usize remaining        = 1024;
-        while (expression != NULL && remaining-- != 0) {
+
+        for (u32 fuel = 512; expression != NULL && fuel != 0; --fuel) {
                 if (
                         (expression->type == EXPRESSION_MEMBER_ACCESS)
                      || (expression->type == EXPRESSION_SELF_ACCESS)
@@ -3339,7 +3353,7 @@ lower_named_type(
                 }
         }
 
-        result = literal_symbol_type(checker, name->symbol);
+        result = constant_type(checker, name->symbol);
         if (result != T2_TYPE_INVALID) {
                 return result;
         }
@@ -3478,9 +3492,10 @@ optional_pattern_element(
         T2Type      element
 )
 {
-        bool optional = (index < vN(LSX(pattern)->optional))
-                     && v__(LSX(pattern)->optional, index);
-        if (!optional) {
+        if (
+                (index >= vN(LSX(pattern)->optional))
+             || !v__(LSX(pattern)->optional, index)
+        ) {
                 return element;
         }
 
@@ -3495,7 +3510,8 @@ static T2Type
 lower_function_type(T2Checker *checker, Expr const *expression)
 {
         Expr const *input = expression->left;
-        usize count       = 1;
+        usize count = 1;
+
         bool sequence = (input != NULL)
                      && (
                                 (input->type == EXPRESSION_LIST)
@@ -7627,6 +7643,103 @@ keyword_argument_expression(Expr const *site, usize index)
         return v__(*arguments, (int)index);
 }
 
+static T2Type
+open_existential(T2Checker *checker, T2Type argument)
+{
+        T2Universe *u    = checker->universe;
+        T2Type      sum  = resolved_type_head(checker, argument, T2_PREFER_LOWER_BOUND);
+        T2Type      head = t2_type_child(u, sum, 0);
+
+        if (
+                (t2_type_kind(u, sum)  != T2_TYPE_UNION)
+             || (t2_type_kind(u, head) != T2_TYPE_NOMINAL)
+             || (t2_type_arity(u, head) == 0)
+        ) {
+                return T2_TYPE_INVALID;
+        }
+
+        usize n = t2_type_arity(u, sum);
+        usize k = t2_type_arity(u, head);
+        u64   s = t2_type_payload(u, head);
+
+        for (usize i = 1; i < n; ++i) {
+                T2Type arm = t2_type_child(u, sum, i);
+                if (
+                        (t2_type_kind(u, arm)    != T2_TYPE_NOMINAL)
+                     || (t2_type_payload(u, arm) != s)
+                     || (t2_type_arity(u, arm)   != k)
+                ) {
+                        return T2_TYPE_INVALID;
+                }
+        }
+
+        T2Type *args = xtA(*args, k);
+
+        for (usize j = 0; j < k; ++j) {
+                args[j] = t2_type_child(u, head, j);
+                for (usize i = 1; i < n; ++i) {
+                        if (t2_type_child(u, t2_type_child(u, sum, i), j) != args[j]) {
+                                args[j] = t2_variable(u, T2_VARIABLE_RIGID, fresh_quantified_id());
+                                xvP(checker->opened, args[j]);
+                                break;
+                        }
+                }
+        }
+
+        T2Type opened = t2_nominal(u, s, args, k);
+        ty_free(args);
+
+        return opened;
+}
+
+static bool
+opened_escapes(
+        T2Checker         *checker,
+        usize              since,
+        T2Type             result,
+        T2Type const      *arguments,
+        usize              argument_count,
+        T2Type const      *keyword_arguments,
+        usize              keyword_count
+)
+{
+        for (usize i = since; i < vN(checker->opened); ++i) {
+                T2Type skolem = v__(checker->opened, i);
+#define X(t) t2_solver_reaches_variable(checker->solver, (t), skolem)
+                if (X(result)) {
+                        return true;
+                }
+                for (usize j = 0; j < argument_count; ++j) {
+                        if (X(arguments[j])) {
+                                return true;
+                        }
+                }
+                for (usize j = 0; j < keyword_count; ++j) {
+                        if (X(keyword_arguments[j])) {
+                                return true;
+                        }
+                }
+#undef X
+        }
+
+        return false;
+}
+
+static bool
+subtype_argument(T2Checker *checker, T2Type argument, T2Type parameter, Expr const *site)
+{
+        return (
+                       t2_solver_constrain_subtype(
+                               checker->solver,
+                               argument,
+                               parameter,
+                               source_provenance(checker, site, "call argument")
+                       )
+                    != T2_RELATION_NO
+               )
+            && !t2_solver_failed(checker->solver);
+}
+
 static bool
 candidate_argument_x(
         T2Checker  *checker,
@@ -7730,16 +7843,24 @@ candidate_argument_x(
                 );
         }
 
-        return (
-                       t2_solver_constrain_subtype(
-                               checker->solver,
-                               argument,
-                               parameter,
-                               source_provenance(checker, site, "call argument")
-                       )
-                    != T2_RELATION_NO
-               )
-            && !t2_solver_failed(checker->solver);
+        T2Type opened = open_existential(checker, argument);
+
+        if (opened != T2_TYPE_INVALID) {
+                T2SolverMark mark = t2_solver_mark(checker->solver);
+                if (subtype_argument(checker, argument, parameter, site)) {
+                        t2_solver_commit(checker->solver, mark);
+                        return true;
+                }
+                t2_solver_rollback(checker->solver, mark);
+                mark = t2_solver_mark(checker->solver);
+                if (subtype_argument(checker, opened, parameter, site)) {
+                        t2_solver_commit(checker->solver, mark);
+                        return true;
+                }
+                t2_solver_rollback(checker->solver, mark);
+        }
+
+        return subtype_argument(checker, argument, parameter, site);
 }
 
 static bool
@@ -9371,6 +9492,7 @@ infer_call_types_x(
         if (kind == T2_TYPE_FUNCTION) {
                 checker->candidate_trials += 1;
                 checker->argument_failure_site = NULL;
+                usize opened = vN(checker->opened);
                 T2SolverMark mark = t2_solver_mark(checker->solver);
                 T2Type result = apply_callable_candidate(
                         checker,
@@ -9382,7 +9504,25 @@ infer_call_types_x(
                         keyword_count,
                         site
                 );
-                if (
+                bool escaped = (result != T2_TYPE_INVALID)
+                            && !t2_solver_failed(checker->solver)
+                            && opened_escapes(
+                                       checker,
+                                       opened,
+                                       result,
+                                       arguments,
+                                       argument_count,
+                                       keyword_arguments,
+                                       keyword_count
+                               );
+                vN(checker->opened) = opened;
+                if (escaped) {
+                        call_shape_error(
+                                checker,
+                                site,
+                                "a type opened from a union argument would escape this call"
+                        );
+                } else if (
                         (result != T2_TYPE_INVALID)
                      && !t2_solver_failed(checker->solver)
                 ) {
@@ -9545,31 +9685,6 @@ infer_call_types_x(
 }
 
 static T2Type
-pin_time_clock(T2Checker *checker, T2Type type, Expr const *site)
-{
-        T2Universe *u       = checker->universe;
-        T2Nominal  *nominal = nominal_from_type(checker, type);
-
-        if (nominal == NULL || nominal->class_id != CLASS_TIME) {
-                return type;
-        }
-
-        T2Type meta  = t2_type_child(u, type, 0);
-        T2Type clock = resolved_operation_type(checker, meta, T2_PREFER_LOWER_BOUND);
-
-        if (
-                (t2_type_kind(u, meta)  != T2_TYPE_META)
-             || (t2_type_kind(u, clock) != T2_TYPE_LITERAL_INT)
-        ) {
-                return type;
-        }
-
-        (void)constrain_type(checker, site, meta, clock, "clock-mismatch", "a Time stays on its clock");
-
-        return nominal_application(checker, CLASS_TIME, "Time", &clock, 1, site);
-}
-
-static T2Type
 infer_call_types(
         T2Checker         *checker,
         T2Type             callee,
@@ -9582,6 +9697,7 @@ infer_call_types(
         bool               diagnose
 )
 {
+        usize  since  = t2_solver_meta_count(checker->solver);
         T2Type result = infer_call_types_x(
                 checker,
                 callee,
@@ -9594,7 +9710,11 @@ infer_call_types(
                 diagnose
         );
 
-        return (result == T2_TYPE_INVALID) ? result : pin_time_clock(checker, result, site);
+        if (result != T2_TYPE_INVALID) {
+                t2_solver_fix_metas_since(checker->solver, result, since);
+        }
+
+        return result;
 }
 
 static T2Type
@@ -9897,6 +10017,12 @@ operator_type_is_open(T2Checker *checker, T2Type type, unsigned depth)
 
         switch (t2_type_kind(checker->universe, type)) {
         case T2_TYPE_META:
+                return !t2_solver_meta_solved(checker->solver, type)
+                    || operator_type_is_open(
+                               checker,
+                               t2_solver_solution(checker->solver, type, T2_PREFER_KNOWN_VALUE),
+                               depth + 1
+                       );
         case T2_TYPE_VARIABLE:
                 return true;
         default:
@@ -18473,7 +18599,7 @@ ensure_resolved_binding(T2Checker *checker, Symbol const *symbol)
                 return binding;
         }
 
-        T2Type literal = literal_symbol_type(checker, symbol);
+        T2Type literal = SymbolIsConstValue(symbol) ? symbol->type : T2_TYPE_INVALID;
         if (literal != T2_TYPE_INVALID) {
                 binding->type        = literal;
                 binding->mutable     = false;
@@ -19654,6 +19780,11 @@ infer_expression(T2Checker *checker, Expr const *source)
                                 keyword_count,
                                 expression,
                                 true
+                        );
+                        t2_solver_fix_metas_since(
+                                checker->solver,
+                                result,
+                                invocation.meta_count
                         );
                 }
                 if (
@@ -23199,7 +23330,7 @@ infer_pattern(T2Checker *checker, Expr const *pattern, T2Type subject)
                 return assign_lvalue(checker, pattern->target, subject, false);
         case EXPRESSION_MUST_EQUAL:
         {
-                T2Type existing = literal_symbol_type(
+                T2Type existing = constant_type(
                         checker,
                         pattern->symbol
                 );
@@ -23757,7 +23888,7 @@ pattern_coverage(
                                 0
                         );
                 }
-                T2Type literal = literal_symbol_type(checker, pattern->symbol);
+                T2Type literal = constant_type(checker, pattern->symbol);
                 if (literal == T2_TYPE_INVALID) {
                         return never;
                 }
@@ -29547,6 +29678,7 @@ destroy_checker(T2Checker *checker)
         }
 
         xvF(checker->default_types);
+        xvF(checker->opened);
 
         for (usize i = 0; i < vN(checker->aliases); ++i) {
                 t2_scheme_free(v__(checker->aliases, i).scheme);
@@ -30514,8 +30646,14 @@ report_diagnostics(T2Checker *checker, usize errors, usize warnings)
 
 enum {
         T2_CACHE_MAGIC   = UINT32_C(0x32545954),
-        T2_CACHE_VERSION = 17,
+        T2_CACHE_VERSION = 18,
         T2_CACHE_NONE    = UINT32_MAX
+};
+
+enum {
+        T2_CACHE_CLASS,
+        T2_CACHE_TAG,
+        T2_CACHE_OPAQUE
 };
 
 typedef struct t2_cache_symbol {
@@ -30524,7 +30662,7 @@ typedef struct t2_cache_symbol {
         u64   symbol;
         u32   arity;
         u32   ordinal;
-        bool  is_tag;
+        u8    kind;
 } T2CacheSymbol;
 
 typedef struct t2_cache_binding {
@@ -31140,7 +31278,13 @@ cache_symbol_out(void *context, u64 symbol)
         entry.arity = (u32)arity;
         int class_id = t2_symbol_class(symbol);
         int tag_id   = t2_symbol_tag(symbol);
-        if (
+        char const *qualified = t2_nominal_name(checker->universe, symbol);
+        char const *sep       = (qualified == NULL) ? NULL : strstr(qualified, "::");
+        if (t2_symbol_opaque(symbol) >= 0 && sep != NULL) {
+                entry.kind   = T2_CACHE_OPAQUE;
+                entry.module = S2n(qualified, sep - qualified);
+                entry.name   = S2(sep + 2);
+        } else if (
                 (class_id >= 0)
              && (class_id < class_count(checker->ty))
         ) {
@@ -31152,7 +31296,7 @@ cache_symbol_out(void *context, u64 symbol)
                 (tag_id > 0)
              && (tag_id <= tags_count(checker->ty))
         ) {
-                entry.is_tag  = true;
+                entry.kind    = T2_CACHE_TAG;
                 entry.name    = S2(tags_name(checker->ty, tag_id));
                 entry.module  = S2(class_module_path(tags_get_class(checker->ty, tag_id)));
                 entry.ordinal = tag_ordinal(checker->ty, tag_id);
@@ -31228,6 +31372,23 @@ resolve_tag_symbol(Ty *ty, T2CacheSymbol const *entry)
         return 0;
 }
 
+static u64
+resolve_opaque_symbol(Ty *ty, T2CacheSymbol const *entry)
+{
+        Symbol const *sym = compiler_lookup(ty, entry->module, entry->name);
+        return (sym == NULL || !SymbolIsTypeAlias(sym)) ? 0 : t2_opaque_symbol(sym->symbol);
+}
+
+static u64
+resolve_cache_symbol(Ty *ty, T2CacheSymbol const *entry)
+{
+        switch (entry->kind) {
+        case T2_CACHE_TAG:    return resolve_tag_symbol(ty, entry);
+        case T2_CACHE_OPAQUE: return resolve_opaque_symbol(ty, entry);
+        default:              return resolve_class_symbol(ty, entry);
+        }
+}
+
 static bool
 resolve_symbols(T2Checker *checker, T2Cache *cache, bool own)
 {
@@ -31237,9 +31398,7 @@ resolve_symbols(T2Checker *checker, T2Cache *cache, bool own)
                 if (mine != own || entry->symbol != 0) {
                         continue;
                 }
-                entry->symbol = entry->is_tag
-                              ? resolve_tag_symbol(checker->ty, entry)
-                              : resolve_class_symbol(checker->ty, entry);
+                entry->symbol = resolve_cache_symbol(checker->ty, entry);
                 if (entry->symbol == 0) {
                         trace_cache(checker, "unresolved", entry->name);
                         return false;
@@ -31254,20 +31413,19 @@ declare_cached_nominals(T2Checker *checker, T2Cache *cache)
 {
         for (usize i = 0; i < vN(cache->symbols); ++i) {
                 T2CacheSymbol const *entry = v_(cache->symbols, i);
-                void const *nominal = entry->is_tag
-                                    ? (void const *)ensure_tag_nominal(
-                                            checker,
-                                            t2_symbol_tag(entry->symbol),
-                                            entry->name
-                                      )
-                                    : (void const *)ensure_nominal(
-                                            checker,
-                                            t2_symbol_class(entry->symbol),
-                                            entry->name,
-                                            entry->arity
-                                      )
-                ;
-                if (nominal == NULL) {
+                bool ok;
+                switch (entry->kind) {
+                case T2_CACHE_OPAQUE:
+                        ok = t2_nominal_declared(checker->universe, entry->symbol, NULL);
+                        break;
+                case T2_CACHE_TAG:
+                        ok = ensure_tag_nominal(checker, t2_symbol_tag(entry->symbol), entry->name) != NULL;
+                        break;
+                default:
+                        ok = ensure_nominal(checker, t2_symbol_class(entry->symbol), entry->name, entry->arity) != NULL;
+                        break;
+                }
+                if (!ok) {
                         return false;
                 }
         }
@@ -31431,7 +31589,7 @@ read_cache_file(char const *path, u64 key)
         for (u32 i = 0; ok && i < count; ++i) {
                 T2CacheSymbol entry = {0};
                 u32 index;
-                ok = read_flag(cache, &entry.is_tag)
+                ok = read_u8(cache, &entry.kind)
                   && read_text(cache, &entry.module)
                   && read_text(cache, &entry.name)
                   && read_u32(cache, &entry.arity)
@@ -32232,7 +32390,7 @@ write_symbols(T2Cache const *cache, byte_vector *out)
         for (usize i = 0; i < vN(cache->symbols); ++i) {
                 T2CacheSymbol const *entry = v_(cache->symbols, i);
                 if (
-                        !t2_bytes_u8(out, entry->is_tag)
+                        !t2_bytes_u8(out, entry->kind)
                      || !t2_bytes_string(out, entry->module)
                      || !t2_bytes_string(out, entry->name)
                      || !t2_bytes_u32(out, entry->arity)
@@ -34007,6 +34165,17 @@ t2_class_instance(Ty *ty, int class_id, T2Type const *arguments, usize count)
 }
 
 T2Type
+t2_opaque_type(Symbol const *symbol, char const *name)
+{
+        T2Universe *universe = t2_global_universe();
+        u64         opaque   = t2_opaque_symbol(symbol->symbol);
+
+        return t2_declare_nominal(universe, opaque, name, 0, NULL)
+             ? t2_nominal(universe, opaque, NULL, 0)
+             : T2_TYPE_INVALID;
+}
+
+T2Type
 t2_object_type(Ty *ty, Class *class)
 {
         if (class == NULL) {
@@ -34567,9 +34736,7 @@ restore_declarations(T2Checker *checker, char const *path, u64 key)
         bool ok = true;
         for (usize i = 0; ok && i < vN(cache->symbols); ++i) {
                 T2CacheSymbol *entry = v_(cache->symbols, i);
-                entry->symbol = entry->is_tag
-                              ? resolve_tag_symbol(checker->ty, entry)
-                              : resolve_class_symbol(checker->ty, entry);
+                entry->symbol = resolve_cache_symbol(checker->ty, entry);
                 ok = (entry->symbol != 0);
         }
 
@@ -34839,6 +35006,9 @@ check_nominal_value(
         T2Universe *universe = t2_global_universe();
         u64 symbol = t2_type_payload(universe, type);
         int tag    = t2_symbol_tag(symbol);
+        if (t2_symbol_opaque(symbol) >= 0) {
+                return true;
+        }
         if (tag > 0) {
                 if (value->type == VALUE_TAG) {
                         return value->tag == tag;
@@ -34866,12 +35036,6 @@ check_nominal_value(
         }
 
         switch (class) {
-        case CLASS_TIME:
-        {
-                Value clock = INTEGER(value->clk);
-                return check_value(ty, stack, t2_type_child(universe, type, 0), &clock);
-        }
-
         case CLASS_REGEX:
         case CLASS_REGEXV:
         {

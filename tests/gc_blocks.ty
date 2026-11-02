@@ -32,12 +32,13 @@ fn spawn-objects(n: Int) -> Array[P] {
 }
 
 let DYNAMIC = "import procs
+let base = procs.this().memory.resident >> 20
 class Bag \{ init() \{ \} \}
 fn stash(o: _, v: Int) \{ o.extra = v; o.more = v + 1; o.other = v + 2; o \}
 let t = 0
 for i in ..600000 \{ t += stash(Bag(), i).extra \}
 print(t)
-print(procs.this().memory.resident >> 20)
+print((procs.this().memory.resident >> 20) - base)
 "
 
 pub fn scattered-survivors-outlive-reused-cells() {
@@ -75,6 +76,6 @@ pub fn dynamic-members-of-dead-objects-are-released() {
         assert(r.status == 0, r.stderr)
         let lines = r.stdout.lines()
         assert(lines[0] == "{(..600000).sum()}", r.stdout)
-        assert(int(lines[1]) < 100, "dynamic members kept {lines[1]} MiB resident ({args})")
+        assert(int(lines[1]) < 50, "dynamic members grew resident memory by {lines[1]} MiB ({args})")
     }
 }

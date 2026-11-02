@@ -31,11 +31,12 @@ fn drain(fd: Int, buf: Blob) {
     }
 }
 
-fn arm(timeout: ?time::Timeout) -> ?Time[Any] {
-    match timeout {
-        d: Duration => time.now() + d,
-        t           => t
-    }
+fn arm(timeout: Duration) -> Time[time::CLOCK_MONOTONIC] {
+    time.now() + timeout
+}
+
+fn arm[T](timeout: T) -> T where T: nil | time::SleepableTime {
+    timeout
 }
 
 fn __run(

@@ -5722,10 +5722,7 @@ symbolize_expression(Ty *ty, Scope *scope, Expr *e)
         case EXPRESSION_ARRAY:
         case EXPRESSION_SET:
                 if (IS_CTX(TYPE) && vN(e->elements) == 1) {
-                        Class *class = class_get(
-                                ty,
-                                (e->type == EXPRESSION_SET) ? CLASS_SET : CLASS_ARRAY
-                        );
+                        Class *class = class_get(ty, (e->type == EXPRESSION_SET) ? CLASS_SET : CLASS_ARRAY);
                         Expr *elem0 = v__(e->elements, 0);
                         if (vN(LSX(e)->optional) > 0 && v__(LSX(e)->optional, 0)) {
                                 Expr *optional = NewExpr(ty, EXPRESSION_PREFIX_QUESTION);
@@ -6226,17 +6223,6 @@ symbolize_statement(Ty *ty, Scope *scope, Stmt *s)
                 subscope = cd->scope;
 
                 STATE.class = class_get(ty, cd->symbol);
-
-                /*
-                for (int i = 0; i < vN(s->class.fields); ++i) {
-                        Expr *m = v__(s->class.fields, i);
-                        Expr *id = (m->type == EXPRESSION_EQ)
-                                 ? m->target
-                                 : m;
-                        symbolize_expression(ty, s->class.scope, id->constraint);
-                        id->_type = type_resolve(ty, id->constraint);
-                }
-                */
 
                 apply_decorator_macros(ty, subscope, vv(cd->methods), vN(cd->methods));
                 apply_decorator_macros(ty, subscope, vv(cd->getters), vN(cd->getters));
@@ -8406,13 +8392,15 @@ emit_loop_unwind(Ty *ty, LoopState const *loop)
                 switch (_try->ctx) {
                 case TRY_CATCH:
                         INSN(CATCH);
-                        INSN(FINALLY);
+                        INSN(FINISH_TRY);
                         break;
+
                 case TRY_FINALLY:
                         INSN(POP_TRY);
                         break;
+
                 default:
-                        INSN(FINALLY);
+                        INSN(FINISH_TRY);
                         break;
                 }
         }
@@ -8430,7 +8418,7 @@ emit_return_unwind(Ty *ty)
                 if (get_try(ty, i)->ctx == TRY_CATCH) {
                         INSN(CATCH);
                 }
-                INSN(FINALLY);
+                INSN(FINISH_TRY);
         }
 
         emit_drops(ty, live, STATE.function_resources);
@@ -8577,15 +8565,14 @@ emit_try(Ty *ty, Stmt const *s, bool want_result)
         StackState stack   = STATE.stack;
         bool       returns = emit_statement(ty, s->try.s, want_result);
 
-        PLACEHOLDER_JUMP(JUMP, finally);
-
         offset_vector successes_save = STATE.match_successes;
         v00(STATE.match_successes);
 
-        PATCH_OFFSET(catch_offset);
+        INSN(FINALLY);
 
         get_try(ty, 0)->ctx = TRY_CATCH;
 
+        PATCH_OFFSET(catch_offset);
         for (int i = 0; i < vN(s->try.patterns); ++i) {
                 WITHxSTACK(stack) {
                         returns &= emit_catch(
@@ -8602,12 +8589,9 @@ emit_try(Ty *ty, Stmt const *s, bool want_result)
 
         patch_jumps_to(&STATE.match_successes, vN(STATE.code));
         STATE.match_successes = successes_save;
-
         INSN(CATCH);
 
-        PATCH_JUMP(finally);
         PATCH_OFFSET(finally_offset);
-
         if (s->try.finally != NULL) {
                 get_try(ty, 0)->ctx = TRY_FINALLY;
                 returns &= emit_statement(ty, s->try.finally, false);
@@ -8615,7 +8599,6 @@ emit_try(Ty *ty, Stmt const *s, bool want_result)
 
         INSN(END_TRY);
         PATCH_OFFSET(end_offset);
-
         end_try(ty);
 
         return returns;
@@ -13647,7 +13630,7 @@ ChronoOperand(Expr const *e, Value *out)
         case EXPRESSION_INTEGER:  *out = INTEGER(e->integer);  return true;
         case EXPRESSION_REAL:     *out = REAL(e->real);        return true;
         case EXPRESSION_DURATION: *out = DURATION(e->integer); return true;
-        case EXPRESSION_VALUE:    *out = *e->v;                return IsDelta(e->v);
+        case EXPRESSION_VALUE:    *out = *e->v;                return IsDelta(*e->v);
         default:                                               return false;
         }
 }
@@ -13660,7 +13643,7 @@ ChronoNegate(Expr const *e, Value *out)
 
         if (
                 !ChronoOperand(e->operand, &a)
-             || !IsDelta(&a)
+             || !IsDelta(a)
              || __builtin_sub_overflow(0, a.ns, &ns)
         ) {
                 return false;
@@ -13681,17 +13664,17 @@ ChronoArith(Expr const *e, Value *out)
         if (
                 !ChronoOperand(e->left, &a)
              || !ChronoOperand(e->right, &b)
-             || (!IsDelta(&a) && !IsDelta(&b))
-             || (!IsDelta(&a) && e->type != EXPRESSION_STAR)
+             || (!IsDelta(a) && !IsDelta(b))
+             || (!IsDelta(a) && e->type != EXPRESSION_STAR)
         ) {
                 return false;
         }
 
-        if (!IsDelta(&a)) {
+        if (!IsDelta(a)) {
                 SWAP(Value, a, b);
         }
 
-        bool both = IsDelta(&b);
+        bool both = IsDelta(b);
         bool dur  = both
                  && (a.type == VALUE_DURATION)
                  && (b.type == VALUE_DURATION);
@@ -13879,7 +13862,7 @@ LiteralValue(Ty *ty, Expr const *e, Value *out)
         case EXPRESSION_DURATION: *out = DURATION(e->integer);                  return true;
         case EXPRESSION_BOOLEAN:  *out = BOOLEAN(e->boolean);                   return true;
         case EXPRESSION_STRING:   *out = vSs(e->string.data, e->string.length); return true;
-        case EXPRESSION_VALUE:    *out = *e->v;                                 return IsDelta(e->v);
+        case EXPRESSION_VALUE:    *out = *e->v;                                 return IsDelta(*e->v);
         default:                                                                return false;
         }
 }
@@ -15249,6 +15232,19 @@ import_module(Ty *ty, Stmt const *s)
         RestoreContext(ty, ctx);
 }
 
+static void
+AddClockType(Ty *ty, Module *mod, char const *name)
+{
+        Symbol *sym = scope_add_type_alias(ty, mod->scope, name, NULL);
+        char    qualified[64];
+
+        ty_snprintf(qualified, sizeof qualified, "%s::%s", mod->name, name);
+
+        sym->mod    = mod;
+        sym->flags |= (SYM_PUBLIC | SYM_BUILTIN);
+        sym->type   = t2_opaque_type(sym, qualified);
+}
+
 void
 compiler_init(Ty *ty)
 {
@@ -15306,6 +15302,39 @@ compiler_init(Ty *ty)
 
         AnyTypeSymbol = scope_add_type_var(ty, GlobalScope, "Any", SYM_PUBLIC);
         TypeTypeSymbol = scope_add_type_var(ty, GlobalScope, "Type", SYM_PUBLIC);
+
+        Module *time = NewModule(ty, "time", "(built-in)", NULL, NULL);
+        time->scope->flags |= SCOPE_EXTERNAL;
+        builtin_modules += 1;
+/* ========================================================================= */
+#define X(name) AddClockType(ty, time, name)
+/* ------------------------------------------------------------------------- */
+        X("Realtime");
+        X("Monotonic");
+#ifdef CLOCK_REALTIME_COARSE
+        X("RealtimeCoarse");
+#endif
+#ifdef CLOCK_MONOTONIC_COARSE
+        X("MonotonicCoarse");
+#endif
+#ifdef CLOCK_PROCESS_CPUTIME_ID
+        X("ProcessCputime");
+#endif
+#ifdef CLOCK_THREAD_CPUTIME_ID
+        X("ThreadCputime");
+#endif
+#ifdef CLOCK_MONOTONIC_RAW
+        X("MonotonicRaw");
+#endif
+#ifdef CLOCK_BOOTTIME
+        X("Boottime");
+#endif
+#ifdef CLOCK_TAI
+        X("Tai");
+#endif
+/* ------------------------------------------------------------------------- */
+#undef X
+/* ========================================================================= */
 }
 
 void
@@ -16078,38 +16107,6 @@ Symbol *
 compiler_global_sym(Ty *ty, usize i)
 {
         return v__(GlobalScope->owned, i);
-}
-
-bool
-compiler_symbol_literal(Symbol const *symbol, CompilerLiteral *literal)
-{
-        if (literal != NULL) *literal = (CompilerLiteral) { 0 };
-        if (
-                symbol == NULL
-             || literal == NULL
-             || (!SymbolIsConst(symbol) && !SymbolIsBuiltin(symbol))
-             || symbol->i < 0
-             || symbol->i >= vN(Globals)
-        ) return false;
-
-        Value const *value = v_(Globals, symbol->i);
-        switch (value->type) {
-        case VALUE_INTEGER:
-                literal->kind = COMPILER_LITERAL_INTEGER;
-                literal->integer = value->z;
-                return true;
-        case VALUE_BOOLEAN:
-                literal->kind = COMPILER_LITERAL_BOOLEAN;
-                literal->boolean = value->boolean;
-                return true;
-        case VALUE_STRING:
-                literal->kind = COMPILER_LITERAL_STRING;
-                literal->string = ss(*value);
-                literal->string_length = sN(*value);
-                return true;
-        default:
-                return false;
-        }
 }
 
 symbol_vector *
@@ -22925,13 +22922,10 @@ DumpProgram(
                         break;
                 CASE(THROW)
                 CASE(RETHROW)
-                        break;
-                CASE(FINALLY)
-                        break;
+                CASE(FINISH_TRY)
                 CASE(END_TRY)
-                        break;
                 CASE(POP_TRY)
-                        break;
+                CASE(FINALLY)
                 CASE(CATCH)
                         break;
                 CASE(TRY)

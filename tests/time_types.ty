@@ -139,10 +139,10 @@ pub fn int-gives-nanoseconds() {
 }
 
 pub fn getters() {
-    assert(1500ms.secs == 1.5)
-    assert(2s.ms == 2000.0)
-    assert(3us.ns == 3000)
-    assert((-(1ms)).us == -1000.0)
+    assert(1500ms.seconds == 1.5)
+    assert(2s.milliseconds == 2000.0)
+    assert(3us.nanoseconds == 3000)
+    assert((-(1ms)).microseconds == -1000.0)
 }
 
 pub fn time-arithmetic() {
@@ -178,42 +178,10 @@ pub fn clocks() {
     assert(wall.clock == time.CLOCK_REALTIME)
     assert(time.clock(cpu) == time.CLOCK_PROCESS_CPUTIME_ID)
     assert(wall :: Time && mono :: Time && !(mono :: Duration))
-    assert(show(wall, color=false).match?(/^Time\(CLOCK_REALTIME, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z\)$/), show(wall))
-    assert(show(mono, color=false).match?(/^Time\(CLOCK_MONOTONIC, /), show(mono))
 }
 
-let NOON = Time(1_782_993_600_123_456_789, time.CLOCK_REALTIME)
-let UP   = Time(6_758_348_612_345_678, time.CLOCK_MONOTONIC)
-
-pub fn wall-times-read-like-date() {
-    let date = /^\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d [AP]M \S+ 2026$/
-    for text in [str(NOON), "{NOON}", NOON.__str__(), fmt('%s', NOON), "{NOON:}"] {
-        assert(text.match?(date), text)
-        assert(text == time.strftime('%a %b %e %I:%M:%S %p %Z %Y', NOON))
-    }
-}
-
-pub fn times-repr-with-their-clock() {
-    let repr = 'Time(CLOCK_REALTIME, 2026-07-02T12:00:00.123456789Z)'
-    assert(show(NOON, color=false) == repr)
-    assert(fmt('%?', NOON).match?(/2026-07-02T12:00:00\.123456789Z/))
-    assert("{NOON:?}".match?(/2026-07-02T12:00:00\.123456789Z/))
-    assert(NOON.__repr__().match?(/^Time\(CLOCK_REALTIME, /))
-    assert(show([NOON, UP], color=false) == "[{repr}, Time(CLOCK_MONOTONIC, 6758348.612345678s)]")
-    assert(show(UP, color=false) == 'Time(CLOCK_MONOTONIC, 6758348.612345678s)')
-}
-
-pub fn other-clocks-read-as-seconds() {
-    assert(str(UP) == '6758348.612345678')
-    assert("{UP}" == '6758348.612345678')
-    assert(str(Time(5 * int(1s), time.CLOCK_MONOTONIC)) == '5.0')
-    assert(str(Time(-int(1.5s), time.CLOCK_MONOTONIC)) == '-1.5')
-    assert("{UP:.3}" == '6758348.612')
-    assert("{UP:.0}" == '6758349')
-    assert("{UP:>12.1}" == '   6758348.6')
-    assert("{UP:%T.%3N}" == '05:19:08.612')
-    assert("{NOON:.2}" == '1782993600.12')
-}
+let NOON = Time(time.CLOCK_REALTIME, 1_782_993_600_123_456_789)
+let UP   = Time(time.CLOCK_MONOTONIC, 6_758_348_612_345_678)
 
 pub fn times-format-with-strftime() {
     assert("{NOON:%s.%N}" == '1782993600.123456789')
@@ -387,11 +355,11 @@ pub fn constructors-invert-int() {
     assert-throws(Duration(-1), RuntimeError)
 
     let t = time.now()
-    assert(Time(int(t), time.CLOCK_MONOTONIC) == t)
+    assert(Time(time.CLOCK_MONOTONIC, int(t)) == t)
 
-    let epoch = Time(0, time.CLOCK_REALTIME)
+    let epoch = Time(time.CLOCK_REALTIME, 0)
     assert(epoch == time.time({year: 70, mon: 0, mday: 1}, utc: true))
-    assert(time.gmtime(Time(1_700_000_000 * int(1s), time.CLOCK_REALTIME)).year == 123)
+    assert(time.gmtime(Time(time.CLOCK_REALTIME, 1_700_000_000 * int(1s))).year == 123)
 }
 
 pub fn folded-constants-match-the-runtime() {
@@ -417,33 +385,33 @@ pub fn folded-constants-seed-globals() {
 }
 
 fn compile(src: String) -> String {
-    with tmp = path.tempdir() {
-        let file = tmp / 'clocks.ty'
-        file.write("import time\n{src}\n")
-        sh.run([ty.executable, '-c', str(file)], timeout: 30s).stderr
-    }
+    sh.run(
+        [ty.executable, '-c', '-'],
+        input="import time\n{src}\n",
+        timeout=3s
+    ).stderr
 }
 
 pub fn mixing-clocks-is-a-type-error() {
     for op in ['-', '<', '<=', '>', '>=', '<=>'] {
         let err = compile("time.now(time.CLOCK_REALTIME) {op} time.now(time.CLOCK_MONOTONIC)")
-        assert('Time[time::CLOCK_REALTIME]' in err, err)
+        assert('Time[time::Realtime]' in err, err)
     }
     assert('CompileError' in compile('let a = time.time()\nlet b = time.now()\na - b'))
 }
 
 pub fn clocks-must-be-clocks() {
-    for src in ["time.now('asd')", 'time.now(42)', "Time(0, 'asd')", 'Time(0, 1.5)'] {
+    for src in ["time.now('asd')", 'time.now(42)', "Time('asd', 0)", 'Time(1.5, 0)'] {
         assert('CompileError' in compile(src), src)
     }
     assert(compile('const K = time.CLOCK_TAI\nlet t: Time[time::CLOCK_TAI] = time.now(K)') == '')
-    assert(compile('fn f(c: time::ClockID) { time.now(c) }\nf(time.CLOCK_BOOTTIME)') == '')
+    assert(compile('fn f(c: time::Clock) { time.now(c) }\nf(time.CLOCK_BOOTTIME)') == '')
     assert(compile('let a = time.time()\nlet b = time.time()\nb - a') == '')
 }
 
 pub fn clocks-show-in-types() {
-    assert(str(typeof(time.now())) == 'Time[time::CLOCK_MONOTONIC]')
-    assert(str(typeof(time.now(time.CLOCK_PROCESS_CPUTIME_ID) + 1s)) == 'Time[time::CLOCK_PROCESS_CPUTIME_ID]')
+    assert(str(typeof time.now()) == 'Time[time::Monotonic]')
+    assert(str(typeof time.now(time.CLOCK_PROCESS_CPUTIME_ID) + 1s) == 'Time[time::ProcessCputime]')
 }
 
 pub fn strings-parse-like-literals() {

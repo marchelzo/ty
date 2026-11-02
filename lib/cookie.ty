@@ -10,7 +10,7 @@ import path (Path)
 import dirs
 import sh
 import sqlite (SQLite)
-import time
+import time (UNIX_EPOCH)
 #|if __apple__
 import apple
 #|]
@@ -19,8 +19,6 @@ pub const SUPPORTED_BROWSERS = %['chrome']
 pub const CHROMIUM_BASED_BROWSERS = SUPPORTED_BROWSERS
 
 use Wall = Time[time::CLOCK_REALTIME]
-
-const UNIX_EPOCH: Wall = time.time({year: 70, mon: 0, mday: 1}, utc: true)
 
 /* Chrome timestamps count microseconds from the Windows epoch. */
 const CHROME_EPOCH_US = 11644473600000000

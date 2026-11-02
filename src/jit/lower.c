@@ -1273,7 +1273,7 @@ decode(BcLir *c, Value const *f)
 
                 switch (node->op) {
                 case INSTR_CATCH:
-                case INSTR_FINALLY:
+                case INSTR_FINISH_TRY:
                 case INSTR_POP_TRY:
                         node->owner = (unwind >= 0) ? unwind : owner;
                         if (node->op != INSTR_CATCH && node->owner >= 0) {
@@ -1395,7 +1395,7 @@ finally_edges(BcLir *c, BcQueue *q, i32 owner)
 
                 if (
                         decoded(f)
-                     && (f->op == INSTR_FINALLY)
+                     && (f->op == INSTR_FINISH_TRY)
                      && (f->owner == owner)
                      && (f->sp >= 0)
                      && !edge(c, q, f->next, f->sp)
@@ -1494,13 +1494,23 @@ flow_special(BcLir *c, BcQueue *q, i32 at, i32 *sp, i32 *taken)
                 return FLOW_FALL;
 
         case INSTR_FINALLY:
+                if (
+                        (node->owner < 0)
+                     || (c->nodes[node->owner].finally_to < 0)
+                     || !edge(c, q, c->nodes[node->owner].finally_to, *sp)
+                ) {
+                        return FLOW_FAIL;
+                }
+                return FLOW_STOP;
+
+        case INSTR_FINISH_TRY:
         case INSTR_RETHROW: {
                 if (node->owner < 0) {
                         return FLOW_FAIL;
                 }
                 BcLirNode const *t = &c->nodes[node->owner];
                 if (
-                        (node->op == INSTR_FINALLY && !edge(c, q, node->next, *sp))
+                        (node->op == INSTR_FINISH_TRY && !edge(c, q, node->next, *sp))
                      || (t->finally_to < 0)
                      || !edge(c, q, t->finally_to, t->sp + 1)
                 ) {
@@ -2762,7 +2772,7 @@ plan_node(BcLir *c, i32 off)
                 mark_label(c, node->end_to);
                 break;
 
-        case INSTR_FINALLY:
+        case INSTR_FINISH_TRY:
                 mark_label(c, node->next);
                 break;
 
@@ -3234,6 +3244,7 @@ lower_op(BcLir *c, BcLirNode const *node, char const *ip)
         case INSTR_CATCH:
         case INSTR_RETHROW:
         case INSTR_FINALLY:
+        case INSTR_FINISH_TRY:
         case INSTR_POP_TRY:
         case INSTR_END_TRY:
                 lower_tryop(c, node);

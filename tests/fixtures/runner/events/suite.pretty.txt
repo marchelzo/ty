@@ -1,11 +1,11 @@
 ty --test  seed 48213  jobs 2  jit on  darwin/aarch64
  tests/lib/zstd/ .............................. skipped: libzstd not found
- tests/alpha.ty ............................... 3 passed  1 xfail  0.47s
- tests/beta.ty ................ 1 passed  1 failed  1 crashed  1 respawn  0.60s
+ tests/alpha.ty ............................... 3 passed  1 xfail  470.00ms
+ tests/beta.ty ............. 1 passed  1 failed  1 crashed  1 respawn  600.00ms
  tests/delta.ty ............................... error: load timeout  1.00s
- tests/empty.ty ............................... no tests  0.08s
+ tests/empty.ty ............................... no tests  80.00ms
  tests/gamma.ty ............ 1 passed  1 timed out  1 exited  2 respawns  3.20s
- tests/on_exit.ty ... error: process exited 1 after reporting 0 (onExit handler?)  1 passed  0.07s
+ tests/on_exit.ty ... error: process exited 1 after reporting 0 (onExit handler?)  1 passed  70.00ms
  tests/skipme.ty .............................. skipped: Apple-only APIs
 
 FAIL tests/beta.ty::fails-here (9.00ms)
@@ -49,7 +49,7 @@ warnings (1):
   tests/empty.ty: empty-file: no tests found
 ────────────────────────────────────────────────────────────────────────────────
  6 passed  1 failed  1 timed out  1 crashed  1 exited  1 xfail
- 8 files (4 failed, 2 skipped, 1 empty)   3.95s wall  1.83s user  0.19s sys
+ 8 files (4 failed, 2 skipped, 1 empty)   3.95s wall  1.83s user  190.00ms sys
  seed 48213   warnings: 1
  slowest: tests/gamma.ty::hangs 3.00s, tests/beta.ty::segv 400.00ms,
           tests/alpha.ty::a3 300.00ms, tests/alpha.ty::a2 20.00ms,

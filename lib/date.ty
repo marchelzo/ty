@@ -620,7 +620,10 @@ pub class Duration {
     }
 
     static of(delta: TimeDelta) -> Duration {
-        Duration(seconds=delta.ns / 1000000000, nanoseconds=delta.ns % 1000000000)
+        Duration(
+            seconds=delta.nanoseconds / 1000000000,
+            nanoseconds=delta.nanoseconds % 1000000000
+        )
     }
 
     delta -> TimeDelta { total-nanoseconds * 1ns }
@@ -1397,7 +1400,7 @@ pub class Instant {
         Instant(int(t))
     }
 
-    to-time() -> Time[time::CLOCK_REALTIME] { Time(__epoch-nanos, time.CLOCK_REALTIME) }
+    to-time() -> Time[time::CLOCK_REALTIME] { Time(time.CLOCK_REALTIME, __epoch-nanos) }
 
     epoch-seconds -> Int { __epoch-nanos / 1000000000 }
     epoch-milliseconds -> Int { __epoch-nanos / 1000000 }
@@ -1510,8 +1513,8 @@ fn >=(a: Instant, b: Instant) -> Bool { !(a < b) }
 fn +(a: Instant, b: Duration) -> Instant { a.add(b) }
 fn -(a: Instant, b: Duration) -> Instant { a.subtract(b) }
 fn -(a: Instant, b: Instant) -> Duration { b.until(a) }
-fn +(a: Instant, b: TimeDelta) -> Instant { Instant(a.epoch-nanoseconds + b.ns) }
-fn -(a: Instant, b: TimeDelta) -> Instant { Instant(a.epoch-nanoseconds - b.ns) }
+fn +(a: Instant, b: TimeDelta) -> Instant { Instant(a.epoch-nanoseconds + b.nanoseconds) }
+fn -(a: Instant, b: TimeDelta) -> Instant { Instant(a.epoch-nanoseconds - b.nanoseconds) }
 
 /* ============================================================================
  * ZonedDateTime
@@ -1565,7 +1568,7 @@ fn __offset-seconds-at(epoch-seconds: Int, zone: String) -> Int {
     if let $fixed = __fixed-offset-seconds(zone) {
         return fixed
     }
-    let tm = time.zonetime(Time(epoch-seconds * 1000000000, time.CLOCK_REALTIME), zone)
+    let tm = time.zonetime(Time(time.CLOCK_REALTIME, epoch-seconds * 1000000000), zone)
         ?? throw ValueError("invalid or unavailable time zone: '{zone}'")
     tm.gmtoff ?? throw ValueError("time zone has no UTC offset: '{zone}'")
 }

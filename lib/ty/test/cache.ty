@@ -42,7 +42,7 @@ pub fn save-json(path: String, data: Any) {
 }
 
 pub fn save-durations(durs: Dict[String, Duration]) {
-    save-json(durations-file(), %{f: d.secs for f, d in durs})
+    save-json(durations-file(), %{f: d.seconds for f, d in durs})
 }
 
 fn last-failed-file() -> String {

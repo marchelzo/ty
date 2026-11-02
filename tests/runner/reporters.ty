@@ -288,7 +288,7 @@ pub fn lenient-xpass-is-not-a-failure() {
     let text = replay(fixture('file_mode'), 'pretty')
     assert('rerun: ty --test tests/demo.ty::fixed-bug' in text)
     assert('rerun: ty --test tests/demo.ty::lenient' not in text)
-    assert('XPASS   lenient          (0.80ms)  unexpected pass' in text)
+    assert('XPASS   lenient          (800.00us)  unexpected pass' in text)
 }
 
 pub fn mode-is-inferred-without-run-start() {
@@ -301,7 +301,7 @@ pub fn mode-is-inferred-without-run-start() {
 pub fn summary-falls-back-to-event-times() {
     let evs = fixture('suite')[;-1]
     let text = replay(evs, 'pretty')
-    assert('3.93s wall  1.83s user  0.19s sys' in text)
+    assert('3.93s wall  1.83s user  190.00ms sys' in text)
 }
 
 pub fn quiet-hides-passes() {

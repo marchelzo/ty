@@ -169,7 +169,7 @@ fn relative(t: time::Timeout) -> Duration {
     (t :: Duration) ? t : time.until(t)
 }
 
-fn clock-flags(clock: Int) -> Int {
+fn clock-flags(clock: time::Clock) -> Int {
     match clock {
         time::CLOCK_REALTIME => IORING_TIMEOUT_REALTIME,
         time::CLOCK_BOOTTIME => IORING_TIMEOUT_BOOTTIME,

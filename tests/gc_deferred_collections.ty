@@ -1,6 +1,7 @@
 import support.process (run)
 
 let CHURN = "import procs
+let base = procs.this().memory.resident >> 20
 fn churn(n: Int) -> Int \{
     let t = 0
     for i in ..n \{
@@ -10,7 +11,7 @@ fn churn(n: Int) -> Int \{
     t
 \}
 print(churn(400000))
-print(procs.this().memory.resident >> 20)
+print((procs.this().memory.resident >> 20) - base)
 "
 
 fn resident(args: [String]) -> Int {
@@ -24,6 +25,6 @@ fn resident(args: [String]) -> Int {
 pub fn literals-built-with-gc-stopped-still-get-collected() {
     for args in [[], ['-j']] {
         let mb = resident(args)
-        assert(mb < 200, "dict literal churn kept {mb} MiB resident ({args})")
+        assert(mb < 100, "dict literal churn grew resident memory by {mb} MiB ({args})")
     }
 }

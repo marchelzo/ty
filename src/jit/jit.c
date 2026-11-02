@@ -2050,11 +2050,17 @@ jit_rt_rethrow_setup(Ty *ty)
 }
 
 void
-jit_rt_finally_enter(Ty *ty, char *resume_addr)
+jit_rt_finally(Ty *ty)
 {
-        struct try *t = ty->st->try_stack.items[ty->st->try_stack.count - 1];
+        v_L(ty->st->try_stack)->state = TRY_FINALLY;
+}
+
+void
+jit_rt_finish_try(Ty *ty, char *resume_addr)
+{
+        struct try *t = v_L(ty->st->try_stack);
         t->state = TRY_FINALLY;
-        t->end = resume_addr;
+        t->end   = resume_addr;
 }
 
 char *

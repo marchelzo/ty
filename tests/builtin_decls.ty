@@ -102,6 +102,6 @@ fn typeof-in-fresh-process(src: String) -> String {
 pub fn unqualified-imports-see-lazy-declarations() {
     for name in ['localtime', 'gmtime', 'strftime', 'zonetime'] {
         let shown = typeof-in-fresh-process("import time ({name})\nprint(typeof({name}))\n")
-        assert(shown != 'Dynamic' && 'Time[time::CLOCK_REALTIME]' in shown, "{name}: {shown}")
+        assert(shown != 'Dynamic' && 'Time[time::Realtime]' in shown, "{name}: {shown}")
     }
 }

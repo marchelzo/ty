@@ -314,7 +314,7 @@ fn stamp(ts: Ptr[_]) -> ?Stamp {
     match t.nsec {
         ::UTIME_OMIT => nil,
         ::UTIME_NOW  => time.time(),
-        nsec         => Time(t.sec * 1000000000 + nsec, time.CLOCK_REALTIME)
+        nsec         => Time(time.CLOCK_REALTIME, t.sec * 1000000000 + nsec)
     }
 }
 

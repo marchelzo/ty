@@ -285,6 +285,39 @@ fn <=[T, U](a: Set[T], b: Set[U]) -> Bool;
 fn >[T, U](a: Set[T], b: Set[U]) -> Bool;
 fn >=[T, U](a: Set[T], b: Set[U]) -> Bool;
 
+#|if __linux__
+pub use time::Clock =
+    time::CLOCK_REALTIME
+  | time::CLOCK_REALTIME_COARSE
+  | time::CLOCK_MONOTONIC
+  | time::CLOCK_MONOTONIC_COARSE
+  | time::CLOCK_MONOTONIC_RAW
+  | time::CLOCK_BOOTTIME
+  | time::CLOCK_TAI
+  | time::CLOCK_PROCESS_CPUTIME_ID
+  | time::CLOCK_THREAD_CPUTIME_ID
+pub use time::SleepableTime =
+    Time[time::CLOCK_REALTIME]
+  | Time[time::CLOCK_TAI]
+  | Time[time::CLOCK_BOOTTIME]
+  | Time[time::CLOCK_MONOTONIC]
+  | Time[time::CLOCK_PROCESS_CPUTIME_ID]
+#|else
+pub use time::Clock =
+    time::CLOCK_REALTIME
+  | time::CLOCK_MONOTONIC
+  | time::CLOCK_PROCESS_CPUTIME_ID
+  | time::CLOCK_THREAD_CPUTIME_ID
+pub use time::SleepableTime =
+    Time[time::CLOCK_REALTIME]
+  | Time[time::CLOCK_MONOTONIC]
+  | Time[time::CLOCK_PROCESS_CPUTIME_ID]
+#|]
+
+pub use time::Timeout = Duration | time::SleepableTime
+
+pub const time::UNIX_EPOCH = time::time({year: 70, mon: 0, mday: 1}, utc=true)
+
 fn -(a: TimeDelta) -> TimeDelta;
 fn +(a: Duration, b: Duration) -> Duration;
 fn +(a: TimeDelta, b: TimeDelta) -> TimeDelta;
@@ -301,15 +334,15 @@ fn >(a: TimeDelta, b: TimeDelta) -> Bool;
 fn >=(a: TimeDelta, b: TimeDelta) -> Bool;
 fn <=>(a: TimeDelta, b: TimeDelta) -> Int;
 
-fn +[C](a: Time[C], b: TimeDelta) -> Time[C];
-fn +[C](a: TimeDelta, b: Time[C]) -> Time[C];
-fn -[C](a: Time[C], b: TimeDelta) -> Time[C];
-fn -[C](a: Time[C], b: Time[C]) -> TimeDelta;
-fn <[C](a: Time[C], b: Time[C]) -> Bool;
-fn <=[C](a: Time[C], b: Time[C]) -> Bool;
-fn >[C](a: Time[C], b: Time[C]) -> Bool;
-fn >=[C](a: Time[C], b: Time[C]) -> Bool;
-fn <=>[C](a: Time[C], b: Time[C]) -> Int;
+fn +[C](a: Time[C], b: TimeDelta) -> Time[C] where C: time::Clock;
+fn +[C](a: TimeDelta, b: Time[C]) -> Time[C] where C: time::Clock;
+fn -[C](a: Time[C], b: TimeDelta) -> Time[C] where C: time::Clock;
+fn -[C](a: Time[C], b: Time[C]) -> TimeDelta where C: time::Clock;
+fn <[C](a: Time[C], b: Time[C]) -> Bool where C: time::Clock;
+fn <=[C](a: Time[C], b: Time[C]) -> Bool where C: time::Clock;
+fn >[C](a: Time[C], b: Time[C]) -> Bool where C: time::Clock;
+fn >=[C](a: Time[C], b: Time[C]) -> Bool where C: time::Clock;
+fn <=>[C](a: Time[C], b: Time[C]) -> Int where C: time::Clock;
 
 fn %[A, B, R](tpl: (A, B), f: (A | B) -> R) -> (R, R);
 fn %[A, B, C, R](tpl: (A, B, C), f: (A | B | C) -> R) -> (R, R, R);
@@ -339,27 +372,6 @@ pub use time::Timespec = {
     sec:  Int,
     nsec: Int
 }
-
-#|if __linux__
-pub use time::ClockID =
-    time::CLOCK_REALTIME
-  | time::CLOCK_REALTIME_COARSE
-  | time::CLOCK_MONOTONIC
-  | time::CLOCK_MONOTONIC_COARSE
-  | time::CLOCK_MONOTONIC_RAW
-  | time::CLOCK_BOOTTIME
-  | time::CLOCK_TAI
-  | time::CLOCK_PROCESS_CPUTIME_ID
-  | time::CLOCK_THREAD_CPUTIME_ID
-#|else
-pub use time::ClockID =
-    time::CLOCK_REALTIME
-  | time::CLOCK_MONOTONIC
-  | time::CLOCK_PROCESS_CPUTIME_ID
-  | time::CLOCK_THREAD_CPUTIME_ID
-#|]
-
-pub use time::Timeout = Duration | Time[Any]
 
 const `,` = tuple
 
@@ -2098,13 +2110,17 @@ fn time-fmt(x: TimeDelta | Time[Any], spec: String, w: Int, parts: Regex[2]) -> 
 }
 
 class TimeDelta {
-    init(nsecs: Int);
-    init(text: String);
+    init(nanoseconds: Int);
+    init(seconds: Float);
+    init(duration: String);
 
-    ns   -> Int   { int(self)          }
-    us   -> Float { int(self) / 1.0e3  }
-    ms   -> Float { int(self) / 1.0e6  }
-    secs -> Float { int(self) / 1.0e9  }
+    nanoseconds  -> Int   { int(self)                        }
+    microseconds -> Float { int(self) / 1.0e3                }
+    milliseconds -> Float { int(self) / 1.0e6                }
+    seconds      -> Float { int(self) / 1.0e9                }
+    minutes      -> Float { int(self) / 1.0e9 / 60           }
+    hours        -> Float { int(self) / 1.0e9 / 60 / 60      }
+    days         -> Float { int(self) / 1.0e9 / 60 / 60 / 24 }
 
     __fmt__(spec: String, w: Int) -> String {
         time-fmt(self, spec, w, /^(.*?)((?:\.\d+)?(?:ns|us|ms|s|m|h|d)?)$/)
@@ -2112,17 +2128,20 @@ class TimeDelta {
 }
 
 class Duration < TimeDelta {
-    init(nsecs: Int);
-    init(text: String);
 }
 
-class Time[C] {
-    init(nsecs: Int, clock: C) where C: time::ClockID;
+class Time[C: time::Clock] {
+    init(clock: C, nanoseconds: Int);
+    init(clock: C, seconds: Float);
 
     clock -> C { time.clock(self) }
 
     __fmt__(spec: String, w: Int) -> String {
         time-fmt(self, spec, w, /^([^%]*?)((?:\.\d+)?|%.*)$/)
+    }
+
+    format(spec: String) {
+        __fmt__(spec, 0)
     }
 }
 

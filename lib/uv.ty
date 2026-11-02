@@ -1225,7 +1225,7 @@ pub class UV {
     }
 
     now() -> Time[time::CLOCK_MONOTONIC] {
-        Time(uv_now(__loop) * 1000000, time.CLOCK_MONOTONIC)
+        Time(time.CLOCK_MONOTONIC, uv_now(__loop) * 1000000)
     }
 
     stop() {

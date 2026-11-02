@@ -284,6 +284,7 @@ sync_after(u8 op)
         case INSTR_DEFAULT_DICT:
         case INSTR_RETHROW:
         case INSTR_FINALLY:
+        case INSTR_FINISH_TRY:
         case INSTR_END_TRY:
         case INSTR_RESTORE_STACK_POS:
         case INSTR_POP_STACK_POS:
@@ -375,7 +376,7 @@ lower_end_try(BcLir *c, BcLirNode const *node, BcLirNode const *t)
                 BcLirNode const *f = &c->nodes[off];
                 if (
                         (f->next != 0)
-                     && (f->op == INSTR_FINALLY)
+                     && (f->op == INSTR_FINISH_TRY)
                      && (f->owner == node->owner)
                      && (f->sp >= 0)
                 ) {
@@ -413,7 +414,12 @@ lower_tryop(BcLir *c, BcLirNode const *node)
                 break;
 
         case INSTR_FINALLY:
-                tycall(c, jit_rt_finally_enter, LT_VOID, pimm(c->code + node->next));
+                tycall(c, jit_rt_finally, LT_VOID);
+                jump(c, label_at(c, t->finally_to));
+                break;
+
+        case INSTR_FINISH_TRY:
+                tycall(c, jit_rt_finish_try, LT_VOID, pimm(c->code + node->next));
                 jump(c, label_at(c, t->finally_to));
                 break;
 

@@ -598,6 +598,9 @@ xfmt(char const *fmt, ...);
 char *
 (afmt)(Ty *ty, char const *fmt, ...);
 
+char *
+(sdtoa)(Ty *ty, double x);
+
 inline static double
 (ty_strtod)(char const *nptr, char **endptr, usize len)
 {

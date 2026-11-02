@@ -643,7 +643,7 @@ fn value(x: _) -> _ {
         t: PlainDateTime => duckdb_create_timestamp(epoch-days(t) * USEC_PER_DAY + time-micros(t)),
         t: Instant       => duckdb_create_timestamp_tz(t.epoch-microseconds),
         d: Duration      => duckdb_create_interval(interval(d)),
-        d: TimeDelta     => duckdb_create_interval((0, 0, d.ns / 1_000)),
+        d: TimeDelta     => duckdb_create_interval((0, 0, int(d.microseconds))),
         t: WallTime      => duckdb_create_timestamp_tz(int(t) / 1_000),
         xs: Array        => list-value(xs),
         d: Dict          => map-value(d),

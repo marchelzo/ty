@@ -22,7 +22,29 @@ typedef enum {
         CHRONO_BAD
 } ChronoStatus;
 
-#define IsDelta(v) ((v)->type == VALUE_DURATION || (v)->type == VALUE_TIMEDELTA)
+[[gnu::always_inline]]
+static inline bool
+IsDelta(Value v)
+{
+        return (v.type == VALUE_DURATION || v.type == VALUE_TIMEDELTA);
+}
+
+inline static bool
+IsWallClock(i64 clk)
+{
+        switch (clk) {
+        case CLOCK_REALTIME:
+#ifdef CLOCK_REALTIME_COARSE
+        case CLOCK_REALTIME_COARSE:
+#endif
+#ifdef CLOCK_TAI
+        case CLOCK_TAI:
+#endif
+                return true;
+        }
+
+        return false;
+}
 
 noreturn void
 ChronoOverflow(Ty *ty);
@@ -36,14 +58,8 @@ ChronoClockName(i64 clk);
 isize
 ChronoUnit(char const *s, char const *end, i64 *unit);
 
-void
-ChronoShowDuration(Ty *ty, byte_vector *buf, i64 ns);
-
-void
-ChronoShowTime(Ty *ty, byte_vector *buf, i64 ns, i64 clk);
-
-void
-ChronoShowText(Ty *ty, byte_vector *buf, i64 ns, i64 clk);
+char const *
+ChronoShowDuration(Ty *ty, i64 ns);
 
 void
 ChronoStrftime(Ty *ty, byte_vector *buf, char const *s, usize n, i64 ns, i64 clk);
@@ -88,7 +104,13 @@ i64
 ChronoDuration(Ty *ty, char const *ctx, Value const *v);
 
 Value
-ChronoConstruct(Ty *ty, int class_id, int argc);
+ChronoNewTime(Ty *ty, int argc);
+
+Value
+ChronoNewDuration(Ty *ty, int argc);
+
+Value
+ChronoNewTimeDelta(Ty *ty, int argc);
 
 struct timespec
 ChronoTimespec(i64 ns);

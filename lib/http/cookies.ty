@@ -20,10 +20,10 @@ const MAX_LIFETIME           = 400d
 
 use Wall = Time[time::CLOCK_REALTIME]
 
-const EPOCH: Wall = time.time({year: 70, mon: 0, mday: 1}, utc: true)
+const EPOCH: Wall = time::UNIX_EPOCH
 
 fn unix(t: Wall) -> Int {
-    int(t) / 1000000000
+    int(t) / 1_000_000_000
 }
 
 fn unquote(s: String) -> String {
@@ -53,7 +53,7 @@ pub fn format-set-cookie(
     }
     let parts = ["{name}={value}"]
     if max-age != nil {
-        parts.push("Max-Age={max-age.ns / 1000000000}")
+        parts.push("Max-Age={int(max-age.seconds)}")
     }
     if expires != nil {
         parts.push("Expires={http-date(unix(expires))}")
@@ -250,39 +250,39 @@ pub fn parse-set-cookie(header: String, url: URL, now: Wall = time.time()) -> Co
 
     value = unquote(value)
 
-    let expires = nil
-    let max-age = nil
-    let domain = nil
-    let path = nil
-    let secure = false
-    let http-only = false
-    let same-site = nil
+    let expires         = nil
+    let max-age-expires = nil
+    let domain          = nil
+    let path            = nil
+    let secure          = false
+    let http-only       = false
+    let same-site       = nil
 
     for attr in parts.drop(1) {
         let (k, v) = match attr.split('=', 1) {
             [k, v] => (k.strip(), v.strip()),
             _      => (attr.strip(), '')
         }
-        match k {
-            /^expires$/i => {
+        match k.lower() {
+            'expires' => {
                 expires = parse-cookie-date(v) ?? expires
             },
-            /^max-age$/i => {
-                if v.match?(/^-?\d+$/) {
-                    max-age = int(v, 10)
+            'max-age' => {
+                if let $secs = int(v, 10) {
+                    max-age-expires = now + 1s * secs
                 }
             },
-            /^domain$/i => {
+            'domain' => {
                 if v != '' {
                     domain = v.comb(/^\./).lower()
                 }
             },
-            /^path$/i => {
+            'path' => {
                 path = v.starts?('/') ? v : nil
             },
-            /^secure$/i   => secure = true,
-            /^httponly$/i => http-only = true,
-            /^samesite$/i => same-site = v.lower(),
+            'secure$'  => secure = true,
+            'httponly' => http-only = true,
+            'samesite' => same-site = v.lower(),
             _             => {}
         }
     }
@@ -306,13 +306,13 @@ pub fn parse-set-cookie(header: String, url: URL, now: Wall = time.time()) -> Co
     if (name.starts?('__Secure-') || name.starts?('__Host-')) && !secure {
         return nil
     }
+
     if name.starts?('__Host-') && (!host-only || path != '/') {
         return nil
     }
 
-    let expiry = match max-age {
-        nil => expires,
-        n   => (n <= 0) ? EPOCH : now + min(n, int(MAX_LIFETIME.secs)) * 1s
+    let expiry = if let $when = max-age-expires ?? expires {
+        min(when, now + MAX_LIFETIME)
     }
 
     Cookie(
@@ -320,7 +320,7 @@ pub fn parse-set-cookie(header: String, url: URL, now: Wall = time.time()) -> Co
         value,
         domain: domain ?? host,
         path: path ?? default-path(url),
-        expires: expiry && min(expiry, now + MAX_LIFETIME),
+        expires: expiry,
         secure: secure,
         http-only: http-only,
         host-only: host-only,

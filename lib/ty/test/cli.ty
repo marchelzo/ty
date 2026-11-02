@@ -614,7 +614,7 @@ fn list-run(o: Options, jobs: Array[Job], cfg: Settings) -> Int {
 }
 
 fn cpu-of(tally: Tally) -> Dict[String, Float] {
-    %{'user': tally.user.secs, 'sys': tally.sys.secs}
+    %{'user': tally.user.seconds, 'sys': tally.sys.seconds}
 }
 
 fn exit-status(tally: Tally, bad-rc: Int, interrupted?: Bool) -> Int {

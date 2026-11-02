@@ -41,7 +41,7 @@ warnings (1):
   tests/empty.ty: empty-file: no tests found
 ────────────────────────────────────────────────────────────────────────────────
  6 passed  1 failed  1 timed out  1 crashed  1 exited  1 xfail
- 8 files (4 failed, 2 skipped, 1 empty)   3.95s wall  1.83s user  0.19s sys
+ 8 files (4 failed, 2 skipped, 1 empty)   3.95s wall  1.83s user  190.00ms sys
  seed 48213   warnings: 1
  slowest: tests/gamma.ty::hangs 3.00s, tests/beta.ty::segv 400.00ms,
           tests/alpha.ty::a3 300.00ms, tests/alpha.ty::a2 20.00ms,

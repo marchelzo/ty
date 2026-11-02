@@ -27,8 +27,8 @@ pub class TimerFD {
     __fd: Int
     __spec: _
 
-    init(clockid: Int = time.CLOCK_MONOTONIC, flags: Int = TFD_CLOEXEC) {
-        __fd = timerfd_create(clockid, flags)
+    init(clockid: time::Clock = time.CLOCK_MONOTONIC, flags: Int = TFD_CLOEXEC) {
+        __fd = timerfd_create(int(clockid), flags)
         __spec = Itimerspec()
     }
 

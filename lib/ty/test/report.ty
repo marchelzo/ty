@@ -552,7 +552,7 @@ pub class Pretty < Reporter {
         let name = render.display-name(id)
         let took = get-duration(ev, 'dur') ?? 0s
         let ran? = outcome not in ['skip', 'todo'] && (outcome != 'error' || took > 0s)
-        let dur = ran? ? paint("({render.fmt-dur(took)})", 'dim') : ''
+        let dur = ran? ? paint("({took:.2})", 'dim') : ''
         let detail = render.detail(ev, strict?: __tally.strict?(id))
         let tail = [dur if #dur > 0, detail if #detail > 0]
         let lbl = paint(render.pad(render.label(outcome), render.LABEL_WIDTH), outcome)
@@ -598,7 +598,7 @@ pub class Pretty < Reporter {
             parts.push(paint(render.plural(r.respawns, 'respawn'), 'dim'))
         }
         if let $d = r.dur {
-            parts.push(paint(render.fmt-secs(d), 'dim'))
+            parts.push(paint("{d:.2}", 'dim'))
         }
         parts.join('  ')
     }

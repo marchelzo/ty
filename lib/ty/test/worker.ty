@@ -881,7 +881,7 @@ pub fn run(argv: Array[String]) -> Int {
             r.counts,
             files: files,
             dur: time.since(t0),
-            cpu: %{'user': time.since(cpu0).secs},
+            cpu: %{'user': time.since(cpu0).seconds},
             rc: r.rc
         ))
     }

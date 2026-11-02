@@ -38,6 +38,7 @@
 #include "panic.h"
 #include "alloc.h"
 #include "xd.h"
+#include "dtoa.h"
 #include "vec.h"
 #include "value.h"
 
@@ -536,6 +537,14 @@ char *
         va_end(ap);
 
         return vv(buf);
+}
+
+char *
+(sdtoa)(Ty *ty, double x)
+{
+        char *buf = smA(512);
+        dtoa(x, buf, 512);
+        return buf;
 }
 
 const char *

@@ -2,7 +2,7 @@ import _http as c
 import log
 import os
 import json
-import time
+import time (UNIX_EPOCH)
 import ssl
 import http.loop as hl (
     Loop,
@@ -1576,6 +1576,7 @@ pub class Server : Handler {
 
         let line = match config.access-log {
             nil, false => return,
+
             'log' => do {
                 ACCESS.info(
                     "{entry.method} {entry.target} {status}",
@@ -1593,16 +1594,24 @@ pub class Server : Handler {
                 )
                 return
             },
-            'json' => json.encode({*entry, time: float(int(entry.time)) / 1e9, duration: duration.secs}),
+
+            'json' => json.encode({
+                *entry,
+                time: (entry.time - UNIX_EPOCH).seconds,
+                duration: duration.seconds
+            }),
+
             true, 'combined' => do {
                 let when = time.strftime('%d/%b/%Y:%H:%M:%S +0000', time.gmtime(entry.time))
                 let clean = (s: String | nil) -> (s ?? '-').sub(/["\\\x00-\x1F]/, '?')
-                "{entry.remote ?? '-'} - - [{when}] \"{clean(entry.method)} {clean(entry.target)} {entry.protocol}\" {status} {bytes} \"{clean(entry.referer)}\" \"{clean(entry.agent)}\" {duration.ns / 1000}us {entry.id}"
+                "{entry.remote ?? '-'} - - [{when}] \"{clean(entry.method)} {clean(entry.target)} {entry.protocol}\" {status} {bytes} \"{clean(entry.referer)}\" \"{clean(entry.agent)}\" {duration:.0us} {entry.id}"
             },
+
             other: String => do {
                 log::error!("unknown access-log format", format: other, @every: 60s)
                 return
             },
+
             f => do {
                 try {
                     f(entry)

@@ -43,57 +43,44 @@ ChronoNow(Ty *ty, i64 clk)
         return TY_S * t.tv_sec + t.tv_nsec;
 }
 
+#if defined(__linux__)
+ #define CHRONO_CLOCKS               \
+         X(CLOCK_REALTIME)           \
+         X(CLOCK_REALTIME_COARSE)    \
+         X(CLOCK_MONOTONIC)          \
+         X(CLOCK_MONOTONIC_COARSE)   \
+         X(CLOCK_MONOTONIC_RAW)      \
+         X(CLOCK_BOOTTIME)           \
+         X(CLOCK_TAI)                \
+         X(CLOCK_THREAD_CPUTIME_ID)  \
+         X(CLOCK_PROCESS_CPUTIME_ID)
+#elif defined(__APPLE__)
+ #define CHRONO_CLOCKS                    \
+         X(CLOCK_REALTIME)                \
+         X(CLOCK_MONOTONIC)               \
+         X(CLOCK_MONOTONIC_RAW)           \
+         X(CLOCK_MONOTONIC_RAW_APPROX)    \
+         X(CLOCK_UPTIME_RAW)              \
+         X(CLOCK_UPTIME_RAW_APPROX)       \
+         X(CLOCK_THREAD_CPUTIME_ID)       \
+         X(CLOCK_PROCESS_CPUTIME_ID)
+#else
+ #define CHRONO_CLOCKS                    \
+         X(CLOCK_REALTIME)                \
+         X(CLOCK_MONOTONIC)               \
+         X(CLOCK_THREAD_CPUTIME_ID)       \
+         X(CLOCK_PROCESS_CPUTIME_ID)
+#endif
+
 char const *
 ChronoClockName(i64 clk)
 {
-#define X(c) case c: return #c;
         switch (clk) {
-        X(CLOCK_REALTIME)
-#ifndef _WIN32
-        X(CLOCK_MONOTONIC)
-#endif
-#ifdef CLOCK_REALTIME_COARSE
-        X(CLOCK_REALTIME_COARSE)
-#endif
-#ifdef CLOCK_MONOTONIC_COARSE
-        X(CLOCK_MONOTONIC_COARSE)
-#endif
-#ifdef CLOCK_MONOTONIC_RAW
-        X(CLOCK_MONOTONIC_RAW)
-#endif
-#ifdef CLOCK_BOOTTIME
-        X(CLOCK_BOOTTIME)
-#endif
-#ifdef CLOCK_TAI
-        X(CLOCK_TAI)
-#endif
-#ifdef CLOCK_PROCESS_CPUTIME_ID
-        X(CLOCK_PROCESS_CPUTIME_ID)
-#endif
-#ifdef CLOCK_THREAD_CPUTIME_ID
-        X(CLOCK_THREAD_CPUTIME_ID)
-#endif
+#define X(c) case c: return #c;
+        CHRONO_CLOCKS
         }
 #undef X
-
         return NULL;
-}
-
-static bool
-IsCalendarClock(i64 clk)
-{
-        switch (clk) {
-        case CLOCK_REALTIME:
-#ifdef CLOCK_REALTIME_COARSE
-        case CLOCK_REALTIME_COARSE:
-#endif
-#ifdef CLOCK_TAI
-        case CLOCK_TAI:
-#endif
-                return true;
-        }
-
-        return false;
 }
 
 isize
@@ -135,24 +122,25 @@ ShowFraction(Ty *ty, byte_vector *buf, u64 frac, u64 u, int digits)
         }
 
         if (digits > 0) {
-                snprintf(out, sizeof out, ".%0*"PRIu64, digits, frac);
+                ty_snprintf(out, sizeof out, ".%0*"PRIu64, digits, frac);
                 svPn(*buf, out, strlen(out));
         }
 }
 
-void
-ChronoShowDuration(Ty *ty, byte_vector *buf, i64 ns)
+char const *
+ChronoShowDuration(Ty *ty, i64 ns)
 {
         char out[32];
         u64 n = (ns < 0) ? -(u64)ns : (u64)ns;
 
         if (n == 0) {
-                svPn(*buf, "0s", 2);
-                return;
+                return "0s";
         }
 
+        byte_vector buf = {0};
+
         if (ns < 0) {
-                svP(*buf, '-');
+                svP(buf, '-');
         }
 
         for (int i = 0; i < countof(Units); ++i) {
@@ -161,42 +149,16 @@ ChronoShowDuration(Ty *ty, byte_vector *buf, i64 ns)
                         (n >= u)
                      && (u < TY_M || n % (u / 1000) == 0)
                 ) {
-                        snprintf(out, sizeof out, "%"PRIu64, n / u);
-                        svPn(*buf, out, strlen(out));
-                        ShowFraction(ty, buf, n % u, u, Units[i].digits);
-                        svPn(*buf, Units[i].s, strlen(Units[i].s));
-                        return;
+                        ty_snprintf(out, sizeof out, "%"PRIu64, n / u);
+                        svPn(buf, out, strlen(out));
+                        ShowFraction(ty, &buf, n % u, u, Units[i].digits);
+                        svPn(buf, Units[i].s, strlen(Units[i].s));
+                        svP(buf, '\0');
+                        return vv(buf);
                 }
         }
-}
 
-void
-ChronoShowTime(Ty *ty, byte_vector *buf, i64 ns, i64 clk)
-{
-        char const *name = ChronoClockName(clk);
-        struct tm   tm   = {0};
-        time_t      sec;
-        char        out[64];
-
-        if (name != NULL) {
-                sxdf(buf, "Time(%s, ", name);
-        } else {
-                sxdf(buf, "Time(%"PRIi64", ", clk);
-        }
-
-        if (!IsCalendarClock(clk)) {
-                ChronoShowDuration(ty, buf, ns);
-                svP(*buf, ')');
-                return;
-        }
-
-        sec = (time_t)(ns / TY_S) - (ns % TY_S < 0);
-
-        gmtime_r(&sec, &tm);
-        strftime(out, sizeof out, "%Y-%m-%dT%H:%M:%S", &tm);
-        svPn(*buf, out, strlen(out));
-        ShowFraction(ty, buf, (u64)(ns - (i64)sec * TY_S), TY_S, 9);
-        svPn(*buf, "Z)", 2);
+        UNREACHABLE();
 }
 
 static char const *
@@ -252,11 +214,11 @@ ShowScaled(Ty *ty, byte_vector *buf, i64 ns, i64 u, int prec, bool point)
                 svP(*buf, '-');
         }
 
-        snprintf(out, sizeof out, "%"PRIu64, whole);
+        ty_snprintf(out, sizeof out, "%"PRIu64, whole);
         svPn(*buf, out, strlen(out));
 
         if (p > 0) {
-                snprintf(out, sizeof out, ".%0*"PRIu64, p, frac);
+                ty_snprintf(out, sizeof out, ".%0*"PRIu64, p, frac);
                 svPn(*buf, out, strlen(out));
         } else if (point && prec < 0) {
                 svPn(*buf, ".0", 2);
@@ -278,13 +240,13 @@ ChronoStrftime(Ty *ty, byte_vector *buf, char const *s, usize n, i64 ns, i64 clk
         char       *out = TY_TMP();
         usize       r;
 
-        if (IsCalendarClock(clk)) {
+        if (IsWallClock(clk)) {
                 localtime_r(&sec, &tm);
         } else {
                 gmtime_r(&sec, &tm);
         }
 
-        snprintf(digits, sizeof digits, "%09"PRIi64, sub);
+        ty_snprintf(digits, sizeof digits, "%09"PRIi64, sub);
 
         for (usize i = 0; i < n; ++i) {
                 usize j = i + 1;
@@ -324,7 +286,7 @@ ChronoShowText(Ty *ty, byte_vector *buf, i64 ns, i64 clk)
 {
         static char const DateFormat[] = "%a %b %e %I:%M:%S %p %Z %Y";
 
-        if (IsCalendarClock(clk)) {
+        if (IsWallClock(clk)) {
                 ChronoStrftime(ty, buf, DateFormat, sizeof DateFormat - 1, ns, clk);
         } else {
                 ShowScaled(ty, buf, ns, TY_S, -1, true);
@@ -390,7 +352,8 @@ ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n)
         }
 
         if (unit == 0 && prec == -1) {
-                ChronoShowDuration(ty, buf, v->ns);
+                char const *dur = ChronoShowDuration(ty, v->ns);
+                svPn(*buf, dur, strlen(dur));
                 return true;
         }
 
@@ -652,46 +615,56 @@ ParseText(Ty *ty, char const *ctx, Value const *s, bool sign)
         }
 }
 
-static Value
-NewDuration(Ty *ty, int argc)
+Value
+ChronoNewDuration(Ty *ty, int argc)
 {
         ASSERT_ARGC("Duration()", 1);
 
-        Value x  = ARGx(0, VALUE_INTEGER, VALUE_STRING);
-        i64   ns = (x.type == VALUE_STRING) ? ParseText(ty, _name__, &x, false) : x.z;
+        Value x = ARGx(0, VALUE_REAL, VALUE_INTEGER, VALUE_STRING);
+        i64 ns;
+
+        switch (x.type) {
+        case VALUE_REAL:    ns = (i64)(x.real * TY_S);              break;
+        case VALUE_INTEGER: ns = (i64)x.z;                          break;
+        case VALUE_STRING:  ns = ParseText(ty, _name__, &x, false); break;
+        default: UNREACHABLE();
+        }
 
         if (ns < 0) {
-                bP("a Duration can't be negative: %"PRIi64"ns", ns);
+                bP("negative duration: %s", SHOW(&x, REPR));
         }
 
         return DURATION(ns);
 }
 
-static Value
-NewTimeDelta(Ty *ty, int argc)
+Value
+ChronoNewTimeDelta(Ty *ty, int argc)
 {
         ASSERT_ARGC("TimeDelta()", 1);
 
-        Value x = ARGx(0, VALUE_INTEGER, VALUE_STRING);
+        Value x = ARGx(0, VALUE_REAL, VALUE_INTEGER, VALUE_STRING);
+        i64 ns;
 
-        return TIMEDELTA((x.type == VALUE_STRING) ? ParseText(ty, _name__, &x, true) : x.z);
-}
+        switch (x.type) {
+        case VALUE_REAL:    ns = (i64)(x.real * TY_S);             break;
+        case VALUE_INTEGER: ns = (i64)x.z;                         break;
+        case VALUE_STRING:  ns = ParseText(ty, _name__, &x, true); break;
+        }
 
-static Value
-NewTime(Ty *ty, int argc)
-{
-        ASSERT_ARGC("Time()", 2);
-        return TIME(INT_ARG(0), INT_ARG(1));
+        return TIMEDELTA(ns);
 }
 
 Value
-ChronoConstruct(Ty *ty, int class_id, int argc)
+ChronoNewTime(Ty *ty, int argc)
 {
-        switch (class_id) {
-        case CLASS_DURATION:  return NewDuration(ty, argc);
-        case CLASS_TIMEDELTA: return NewTimeDelta(ty, argc);
-        default:              return NewTime(ty, argc);
-        }
+        ASSERT_ARGC("Time()", 2);
+
+        i64 clk = INT_ARG(0);
+        Value t = ARGx(1, VALUE_INTEGER, VALUE_REAL);
+
+        i64 ns = (t.type == VALUE_INTEGER) ? t.z : (i64)(t.real * TY_S);
+
+        return TIME(ns, clk);
 }
 
 struct timespec

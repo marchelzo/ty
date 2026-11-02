@@ -344,6 +344,9 @@ t2_nominal_type_parameter(T2Universe *universe, u32 index);
 bool
 t2_nominal_declared(T2Universe const *universe, u64 symbol, usize *arity);
 
+char const *
+t2_nominal_name(T2Universe const *universe, u64 symbol);
+
 bool
 t2_nominal_add_super(
         T2Universe *universe,
@@ -565,6 +568,9 @@ t2_solver_meta_solved(T2Solver *solver, T2Type meta);
 
 void
 t2_solver_retire_metas_since(T2Solver *solver, T2SolverMark mark);
+
+void
+t2_solver_fix_metas_since(T2Solver *solver, T2Type type, usize since);
 
 T2Scheme *
 t2_scheme_new(
@@ -984,6 +990,9 @@ t2_solver_skolemize(
         T2Type const *skolems,
         usize count
 );
+
+bool
+t2_solver_reaches_variable(T2Solver *solver, T2Type type, T2Type variable);
 
 T2Type
 t2_solver_zonk(

@@ -18,3 +18,19 @@ pub fn finally-throw() {
     }
     assert(r == 'PASS')
 }
+
+pub fn finally-throw-after-normal-exit-runs-once() {
+    let n = 0
+    let r = try {
+        try {
+            n += 1
+        } finally {
+            n += 10
+            throw 'boom'
+        }
+    } catch e {
+        e
+    }
+    assert(r == 'boom')
+    assert(n == 11)
+}

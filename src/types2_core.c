@@ -1261,6 +1261,13 @@ t2_nominal_declared(T2Universe const *universe, u64 symbol, usize *arity)
         return true;
 }
 
+char const *
+t2_nominal_name(T2Universe const *universe, u64 symbol)
+{
+        T2NominalInfo const *info = find_nominal(universe, symbol);
+        return (info == NULL) ? NULL : info->name;
+}
+
 T2Type
 t2_nominal_type_parameter(T2Universe *universe, u32 index)
 {
@@ -6684,10 +6691,7 @@ typedef struct t2_printer {
         vec(char)         text;
         vec(T2Container)  open;
         bool              failed;
-        bool              clocks;
 } T2Printer;
-
-extern char const *ChronoClockName(i64 clk) __attribute__((weak));
 
 static u32
 new_doc(T2Printer *printer, T2DocKind kind)
@@ -7193,17 +7197,8 @@ doc_type(T2Printer *printer, T2Type type, unsigned depth)
                 text(printer, T2_TOKEN_LITERAL, node->payload ? "true" : "false");
                 break;
         case T2_TYPE_LITERAL_INT:
-        {
-                char const *clock = (printer->clocks && ChronoClockName != NULL)
-                                  ? ChronoClockName((i64)node->payload)
-                                  : NULL;
-                if (clock != NULL) {
-                        formatted(printer, T2_TOKEN_LITERAL, "time::%s", clock);
-                } else {
-                        formatted(printer, T2_TOKEN_LITERAL, "%" PRId64, (i64)node->payload);
-                }
+                formatted(printer, T2_TOKEN_LITERAL, "%" PRId64, (i64)node->payload);
                 break;
-        }
         case T2_TYPE_LITERAL_STRING:
         {
                 T2StringBuffer quoted = { 0 };
@@ -7302,10 +7297,7 @@ doc_type(T2Printer *printer, T2Type type, unsigned depth)
                         text(printer, T2_TOKEN_NOMINAL, info->name);
                 }
 
-                bool clocks = printer->clocks;
-                printer->clocks = (info != NULL) && (strcmp(info->name, "Time") == 0);
                 doc_arguments(printer, node, depth);
-                printer->clocks = clocks;
                 break;
         }
         case T2_TYPE_TYPE_VALUE:
@@ -14912,6 +14904,22 @@ type_reaches_variable(
         return false;
 }
 
+bool
+t2_solver_reaches_variable(T2Solver *solver, T2Type type, T2Type variable)
+{
+        T2Node const *node = get_node(solver->universe, variable);
+
+        return (node != NULL)
+            && (node->kind == T2_TYPE_VARIABLE)
+            && type_reaches_variable(
+                       solver,
+                       type,
+                       node->variable_kind,
+                       (u32)node->payload,
+                       0
+               );
+}
+
 static bool
 predicate_shares_exported_variable(
         T2Solver          *solver,
@@ -16648,6 +16656,83 @@ t2_solver_meta_solved(T2Solver *solver, T2Type meta)
         id = find_root(solver, id);
 
         return v__(solver->metas, id - 1).solution != T2_TYPE_INVALID;
+}
+
+static void
+pin_meta(T2Solver *solver, u32 id, T2Type value)
+{
+        T2Relation relation = t2_solver_constrain_subtype(
+                solver,
+                meta_type(solver, id),
+                value,
+                NULL
+        );
+
+        if (relation == T2_RELATION_NO || solver->failed) {
+                return;
+        }
+
+        id = find_root(solver, id);
+
+        T2Meta *meta = v_(solver->metas, id - 1);
+
+        if (
+                (meta->solution != T2_TYPE_INVALID)
+             || !push_undo(
+                        solver,
+                        (T2Undo) {
+                                .kind  = T2_UNDO_SOLUTION,
+                                .index = id,
+                                .old   = meta->solution
+                        }
+                )
+        ) {
+                return;
+        }
+
+        meta->solution = value;
+        wake_meta(solver, id);
+}
+
+static void
+fix_metas_since(T2Solver *solver, T2Type type, usize since, unsigned depth)
+{
+        if (depth > T2_RELATION_DEPTH_LIMIT) {
+                return;
+        }
+
+        u32 id = meta_from_type(solver, type);
+        if (id != 0) {
+                T2Meta const *meta = v_(solver->metas, find_root(solver, id) - 1);
+                if (meta->solution != T2_TYPE_INVALID) {
+                        fix_metas_since(solver, meta->solution, since, depth + 1);
+                } else if (
+                        (find_root(solver, id) > since)
+                     && (meta->variable_kind == T2_VARIABLE_FLEXIBLE)
+                     && (get_node(solver->universe, meta->lower)->kind != T2_TYPE_NEVER)
+                     && (get_node(solver->universe, meta->lower)->flags == 0)
+                ) {
+                        pin_meta(solver, id, meta->lower);
+                }
+                return;
+        }
+
+        T2Node const *node = get_node(solver->universe, type);
+        if (node == NULL || (node->flags & T2_NODE_META) == 0) {
+                return;
+        }
+
+        for (usize i = 0; i < node->arity; ++i) {
+                fix_metas_since(solver, node->children[i], since, depth + 1);
+        }
+}
+
+void
+t2_solver_fix_metas_since(T2Solver *solver, T2Type type, usize since)
+{
+        if (solver != NULL && !solver->failed) {
+                fix_metas_since(solver, type, since, 0);
+        }
 }
 
 void

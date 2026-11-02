@@ -85,7 +85,7 @@ static int    TestRunnerArgc;
 static char **TestProgramArgs;
 static int    TestProgramArgc;
 
-static char const TestSuiteSource[] = "import os\nimport ty.test.cli as cli\nos.exit(cli.main(argv[1;]))\n";
+static char const TestSuiteSource[] = "\0import os\nimport ty.test.cli as cli\nos.exit(cli.main(argv[1;]))\n";
 
 static bool KindOfEnableLogging = false;
 int EnableLogging = 0;
@@ -1279,7 +1279,7 @@ RunTestMode(void)
                         exit(70);
                 }
 
-                if (!vm_execute(ty, TestSuiteSource, SourceFile)) {
+                if (!vm_execute(ty, TestSuiteSource + 1, SourceFile)) {
                         DyingOfError = true;
                         fprintf(stderr, "%s\n", TyError(ty));
                         exit(70);

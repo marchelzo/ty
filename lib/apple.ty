@@ -1895,7 +1895,7 @@ pub fn bulk-directory-entries(path: String, buffer-size: Int = 262144)
                     nlink: dir? ? 1 : c.load(c.u32, record + 76),
                     uid: c.load(c.u32, record + 56),
                     size: dir? ? 0 : c.load(c.i64, record + 88),
-                    mtime: Time(c.load(c.i64, record + 40) * 1000000000 + c.load(c.i64, record + 48), time.CLOCK_REALTIME),
+                    mtime: Time(time.CLOCK_REALTIME, c.load(c.i64, record + 40) * 1000000000 + c.load(c.i64, record + 48)),
                     blocks: max(0, allocation) / 512
                 }
             }

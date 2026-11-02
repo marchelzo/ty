@@ -1236,6 +1236,10 @@ add_builtins(Ty *ty, int ac, char **av)
                         sym->flags |= SYM_CONST;
                 }
                 xvP(Globals, builtins[i].value);
+                if (builtins[i].sig != NULL) {
+                        sym->flags |= SYM_CONST;
+                        continue;
+                }
                 switch (ClassOf(v)) {
                 case CLASS_INT:
                         sym->type = t2_literal_int(t2_global_universe(), v->z);
@@ -3811,7 +3815,7 @@ SuperMember(Ty *ty, Value *f, int class, i32 z, char const *kind)
 inline static struct try *
 GetCurrentTry(Ty *ty)
 {
-        return *vvL(TRY_STACK);
+        return v_L(TRY_STACK);
 }
 
 inline static struct try *
@@ -6038,7 +6042,7 @@ DoNeg(Ty *ty, bool exec)
                 put(INTEGER(-v.z));
         } else if (v.type == VALUE_REAL) {
                 put(REAL(-v.real));
-        } else if (IsDelta(&v)) {
+        } else if (IsDelta(v)) {
                 put(TIMEDELTA(ChronoSub(ty, 0, v.ns)));
         } else {
                 CallMethod(ty, OP_NEG, 0, 0, false, exec);
@@ -9165,25 +9169,26 @@ TargetMember:
                         break;
 
                 CASE(RETHROW)
-                {
                         _try = GetCurrentTry(ty);
                         _try->state = TRY_THROW;
                         _try->end = NULL;
                         IP = _try->finally;
                         break;
-                }
 
                 CASE(FINALLY)
-                {
+                        _try = GetCurrentTry(ty);
+                        _try->state = TRY_FINALLY;
+                        IP = _try->finally;
+                        break;
+
+                CASE(FINISH_TRY)
                         _try = GetCurrentTry(ty);
                         _try->state = TRY_FINALLY;
                         _try->end = IP;
                         IP = _try->finally;
                         break;
-                }
 
                 CASE(END_TRY)
-                {
                         _try = vXx(TRY_STACK);
                         if (_try->end == NULL) {
                                 DoThrow(ty);
@@ -9191,7 +9196,6 @@ TargetMember:
                                 IP = _try->end;
                         }
                         break;
-                }
 
                 CASE(CATCH)
                         PopThrowCtx(ty);
@@ -9206,24 +9210,18 @@ TargetMember:
                         break;
 
                 CASE(TRY)
-                {
                         _try = PushTry(ty);
-
                         if (ty_setjmp(_try->jb) != 0) {
                                 ty = _ty;
                                 break;
                         }
-
                         READVALUE(n);
                         _try->catch = IP + n;
-
                         READVALUE(n);
                         _try->finally = (n == -1) ? NULL : IP + n;
-
                         READVALUE(n);
                         _try->end = (n == -1) ? NULL : IP + n;
                         break;
-                }
 
                 CASE(TRACE)
                         push(ResolveTrace(ty, CurrentThrowCtx(ty)));
@@ -12352,13 +12350,10 @@ StepInstruction(char const *ip)
                 break;
         CASE(THROW)
         CASE(RETHROW)
-                break;
         CASE(FINALLY)
-                break;
+        CASE(FINISH_TRY)
         CASE(END_TRY)
-                break;
         CASE(POP_TRY)
-                break;
         CASE(CATCH)
                 break;
         CASE(TRY)
@@ -13554,24 +13549,30 @@ vm_jit_scope(Ty *ty, int op)
         case INSTR_DROP:
                 DoDrop(ty);
                 break;
+
         case INSTR_DISCARD_DROP_GROUP:
                 vXx(DROP_STACK);
                 break;
+
         case INSTR_PUSH_DROP_GROUP:
                 xvP(DROP_STACK, ARRAY(vA()));
                 break;
+
         case INSTR_PUSH_DROP:
                 if (vN(DROP_STACK) == 0) {
                         zP("no active drop group for resource binding");
                 }
                 uvP(*vvL(DROP_STACK)->array, peek());
                 break;
+
         case INSTR_PUSH_DEFER_GROUP:
                 GetCurrentTry(ty)->clean = true;
                 break;
+
         case INSTR_DEFER:
                 xvP(GetDeferTry(ty)->defer, pop());
                 break;
+
         case INSTR_CLEANUP: {
                 struct try *t = GetCurrentTry(ty);
                 while (vN(t->defer) > 0) {
@@ -13580,6 +13581,7 @@ vm_jit_scope(Ty *ty, int op)
                 }
                 break;
         }
+
         case INSTR_ENTER: {
                 int class = ClassOf(top());
                 if (class < 0) {
@@ -13596,6 +13598,7 @@ vm_jit_scope(Ty *ty, int op)
                 }
                 break;
         }
+
         default:
                 UNREACHABLE("invalid JIT scope operation");
         }
@@ -13611,16 +13614,20 @@ vm_jit_mutation(Ty *ty, int op)
                 }
                 zP("%s applied to invalid target", name);
         }
+
         bool post = op == INSTR_POST_INC || op == INSTR_POST_DEC;
-        bool dec = op == INSTR_PRE_DEC || op == INSTR_POST_DEC;
+        bool dec  = op == INSTR_PRE_DEC  || op == INSTR_POST_DEC;
+
         if (post) {
                 push(*peektarget());
         }
+
         if (dec) {
                 DecValue(ty, peektarget());
         } else {
                 IncValue(ty, peektarget());
         }
+
         Value value = *poptarget();
         if (!post) {
                 push(value);
@@ -13635,14 +13642,17 @@ vm_jit_target(Ty *ty, int op, int n, int z)
         case INSTR_TARGET_THREAD_LOCAL:
                 vm_jit_push_target(ty, vm_jit_state_slot(ty, n, op == INSTR_TARGET_THREAD_LOCAL));
                 break;
+
         case INSTR_TARGET_SELF_STATIC: {
                 Value self = GetSelf(ty);
                 DoTargetMember(ty, CLASS(ClassOf(&self)), n);
                 break;
         }
+
         case INSTR_TARGET_STATIC_MEMBER:
                 DoTargetMember(ty, CLASS(n), z);
                 break;
+
         case INSTR_TARGET_DYN_MEMBER:
                 z = GetDynamicMemberId(ty, true);
                 if (z < 0) {
@@ -13651,6 +13661,7 @@ vm_jit_target(Ty *ty, int op, int n, int z)
                 DoTargetMember(ty, peek(), z);
                 pop();
                 break;
+
         default:
                 UNREACHABLE("invalid JIT target operation");
         }
@@ -13661,6 +13672,7 @@ vm_jit_binding(Ty *ty, int op, int n, int z, void *info)
 {
         isize index = vN(STACK) - 1;
         Value value = NIL;
+
         if (
                 op != INSTR_BIND_STATIC
              && op != INSTR_SELF_STATIC_ACCESS
@@ -13668,27 +13680,33 @@ vm_jit_binding(Ty *ty, int op, int n, int z, void *info)
         ) {
                 value = peek();
         }
+
         Value *f;
         int class = n < 0 ? -n : n;
+
         switch (op) {
         case INSTR_DECORATE:
                 if (value.type == VALUE_FUNCTION) {
                         top()->xinfo = info;
                 }
                 return;
+
         case INSTR_INTO_METHOD:
                 if (value.type != VALUE_FUNCTION) {
                         zP("method decorator returned non-function: %s", VSC(&value));
                 }
                 value = IntoMethod(ty, &value, n);
                 break;
+
         case INSTR_BIND_CLASS:
                 value = BindMethod(ty, &value, &CLASS(n));
                 break;
+
         case INSTR_BIND_STATIC:
                 f = SuperMember(ty, class_lookup_s_method_i(ty, n, z), n, z, "static method");
                 push(*f);
                 return;
+
         case INSTR_SELF_STATIC_ACCESS:
                 value = GetSelf(ty);
                 z = n;
@@ -13698,6 +13716,7 @@ vm_jit_binding(Ty *ty, int op, int n, int z, void *info)
                 value = GetMember(ty, z, false, true);
                 push(value);
                 return;
+
         default: {
                 u16 offset = OFF_NOT_FOUND;
                 if (n >= 0) {
@@ -13710,7 +13729,7 @@ vm_jit_binding(Ty *ty, int op, int n, int z, void *info)
                         switch (op) {
                         case INSTR_BIND_INSTANCE: f = SuperMember(ty, class_lookup_method_i(ty, class, z), class, z, "method"); break;
                         case INSTR_BIND_GETTER:   f = SuperMember(ty, class_lookup_getter_i(ty, class, z), class, z, "getter"); break;
-                        default:                 f = SuperMember(ty, class_lookup_setter_i(ty, class, z), class, z, "setter"); break;
+                        default:                  f = SuperMember(ty, class_lookup_setter_i(ty, class, z), class, z, "setter"); break;
                         }
                 } else {
                         int kind = offset >> OFF_SHIFT;
@@ -13727,7 +13746,7 @@ vm_jit_binding(Ty *ty, int op, int n, int z, void *info)
                                         switch (kind) {
                                         case OFF_METHOD_X: f = class_lookup_method_i(ty, n, z); break;
                                         case OFF_GETTER_X: f = class_lookup_getter_i(ty, n, z); break;
-                                        default:          f = class_lookup_setter_i(ty, n, z); break;
+                                        default:           f = class_lookup_setter_i(ty, n, z); break;
                                         }
                                 }
                                 break;

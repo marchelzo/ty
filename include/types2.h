@@ -26,7 +26,10 @@ extern u32 TYPES_OFF;
                 --_ctx_cond, --TYPES_OFF                \
         )
 
-enum { T2_TAG_SYMBOL_BASE = UINT64_C(1) << 32 };
+enum {
+        T2_TAG_SYMBOL_BASE    = UINT64_C(1) << 32,
+        T2_OPAQUE_SYMBOL_BASE = UINT64_C(1) << 33
+};
 
 inline static u64
 t2_class_symbol(int class_id)
@@ -48,12 +51,26 @@ t2_symbol_class(u64 symbol)
              : (int)(symbol - 1);
 }
 
+inline static u64
+t2_opaque_symbol(i32 symbol)
+{
+        return T2_OPAQUE_SYMBOL_BASE + (u64)symbol;
+}
+
 inline static int
 t2_symbol_tag(u64 symbol)
 {
-        return (symbol < T2_TAG_SYMBOL_BASE)
+        return (symbol < T2_TAG_SYMBOL_BASE || symbol >= T2_OPAQUE_SYMBOL_BASE)
              ? -1
              : (int)(symbol - T2_TAG_SYMBOL_BASE);
+}
+
+inline static i32
+t2_symbol_opaque(u64 symbol)
+{
+        return (symbol < T2_OPAQUE_SYMBOL_BASE)
+             ? -1
+             : (i32)(symbol - T2_OPAQUE_SYMBOL_BASE);
 }
 
 T2Checker *
@@ -76,6 +93,9 @@ t2_checker_finish(Ty *ty, T2Checker *checker);
 
 void
 t2_checker_abort(T2Checker *checker);
+
+T2Type
+t2_opaque_type(Symbol const *symbol, char const *name);
 
 T2Universe *
 t2_global_universe(void);

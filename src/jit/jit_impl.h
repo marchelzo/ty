@@ -357,7 +357,10 @@ void
 jit_rt_rethrow_setup(Ty *ty);
 
 void
-jit_rt_finally_enter(Ty *ty, char *resume_addr);
+jit_rt_finally(Ty *ty);
+
+void
+jit_rt_finish_try(Ty *ty, char *resume_addr);
 
 char *
 jit_rt_end_try(Ty *ty);

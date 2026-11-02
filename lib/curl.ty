@@ -551,7 +551,7 @@ pub class Cookie {
             path=parts[2],
             secure=(parts[3].upper() == 'TRUE'),
             http-only=parts[0].starts?('#HttpOnly_'),
-            expires=(expiry > 0) ? Time(expiry * 1000000000, time.CLOCK_REALTIME) : nil
+            expires=(expiry > 0) ? Time(time.CLOCK_REALTIME, expiry * 1000000000) : nil
         )
     }
 

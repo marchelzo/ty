@@ -53,14 +53,6 @@ pub fn get-duration(ev: ?Event, key: String) -> ?Duration {
     abs(x * 1s)
 }
 
-pub fn secs(t: Time[Any] | TimeDelta) -> Float {
-    int(t) / 1.0e9
-}
-
-fn opt-secs(d: ?Duration) -> ?Float {
-    (d == nil) ? nil : d.secs
-}
-
 pub fn parse-duration(s: String) -> ?Duration {
     match s {
         /^\d+(\.\d+)?$/ => abs(float(s) * 1s),
@@ -106,11 +98,7 @@ pub fn get-strs(ev: ?Event, key: String) -> Array[String] {
 }
 
 fn mk(name: String, fields: Event) -> Event {
-    let ev: Event = %{'v': SCHEMA, 'ev': name, 't': secs(time.now())}
-    for k, v in fields {
-        ev[k] = v
-    }
-    ev
+    %{'v': SCHEMA, 'ev': name, 't': float(time.now())} + fields
 }
 
 pub fn ty-info() -> Event {
@@ -132,7 +120,7 @@ pub fn run-start(
         'root': root,
         'mode': mode,
         'ty':   info ?? ty-info(),
-        'time': secs(time.time()),
+        'time': float(time.time())
     })
 }
 
@@ -170,7 +158,7 @@ pub fn collect-test(
         'xfail':    xfail,
         'todo':     todo,
         'only':     only?,
-        'timeout':  opt-secs(timeout),
+        'timeout':  timeout.?seconds,
     }
 }
 
@@ -304,7 +292,7 @@ pub fn test-end(
     let ev = mk('test-end', %{
         'id':      id,
         'outcome': outcome,
-        'dur':     dur.secs,
+        'dur':     dur.seconds,
         'reason':  reason,
         'failure': failure,
         'output':  truncate(output),
@@ -334,7 +322,7 @@ pub fn step-result(
         'id':      id,
         'name':    name,
         'outcome': outcome,
-        'dur':     dur.secs,
+        'dur':     dur.seconds,
         'reason':  reason,
         'failure': failure,
     }
@@ -370,7 +358,7 @@ pub fn status(
 }
 
 pub fn rusage(utime: Duration, stime: Duration, maxrss: ?Int = nil) -> Event {
-    %{'utime': utime.secs, 'stime': stime.secs, 'maxrss': maxrss}
+    %{'utime': utime.seconds, 'stime': stime.seconds, 'maxrss': maxrss}
 }
 
 pub fn file-done(
@@ -385,7 +373,7 @@ pub fn file-done(
     mk('file-done', %{
         'file':        file,
         'status':      status,
-        'dur':         dur.secs,
+        'dur':         dur.seconds,
         'rusage':      rusage,
         'stdout_tail': stdout-tail,
         'stderr_tail': stderr-tail,
@@ -404,7 +392,7 @@ pub fn run-end(
     mk('run-end', %{
         'counts':      counts,
         'files':       files,
-        'dur':         dur.secs,
+        'dur':         dur.seconds,
         'cpu':         cpu,
         'rc':          rc,
         'interrupted': interrupted?,

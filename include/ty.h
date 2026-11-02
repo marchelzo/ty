@@ -1366,6 +1366,7 @@ GCPin(Ty *ty, Alloc *a)
         X(TRY),                   \
         X(CATCH),                 \
         X(END_TRY),               \
+        X(FINISH_TRY),            \
         X(POP_TRY),               \
         X(FINALLY),               \
         X(PUSH_DEFER_GROUP),      \
@@ -2261,6 +2262,7 @@ TyStrLen(Value const *str)
 #define sxdf(...) ((sxdf)(ty, __VA_ARGS__))
 #define vsxdf(...) ((scvdump)(ty, __VA_ARGS__))
 #define sfmt(...) ((sfmt)(ty, __VA_ARGS__))
+#define sdtoa(...) ((sdtoa)(ty, __VA_ARGS__))
 #define vfmt(...) ((STRING_FORMAT)(ty, __VA_ARGS__))
 
 #define XPRINT_CTX(fmt, ...) do { \

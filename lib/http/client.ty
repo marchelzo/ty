@@ -509,7 +509,7 @@ fn progress-bar(spec: Progress, total: Int | nil, label: String) -> (Int, Bool) 
                     return
                 }
                 last[0] = now
-                let rate = float(n) / max((now - started).secs, 0.001)
+                let rate = n / max((now - started).seconds, 0.001)
                 let line = match total {
                     nil => "{label}  {human(float(n))}  {human(rate)}/s",
                     t   => do {

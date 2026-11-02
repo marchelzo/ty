@@ -110,6 +110,7 @@ falls(u8 op)
         case INSTR_RETURN_PRESERVE_CTX:
         case INSTR_THROW:
         case INSTR_RETHROW:
+        case INSTR_FINALLY:
         case INSTR_HALT:
                 return false;
 

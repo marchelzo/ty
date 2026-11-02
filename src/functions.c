@@ -1012,8 +1012,8 @@ TY_BUILTIN_RAW(float)
         switch (v.type) {
         case VALUE_REAL:      x = v.real;              break;
         case VALUE_INTEGER:   x = (double)v.z;         break;
-        case VALUE_TIME:      x = v.ns / (double)TY_S; break;
-        case VALUE_DURATION:  x = v.ns / (double)TY_S; break;
+        case VALUE_TIME:
+        case VALUE_DURATION:
         case VALUE_TIMEDELTA: x = v.ns / (double)TY_S; break;
 
         case VALUE_STRING:
@@ -7706,7 +7706,7 @@ timespec_time(struct timespec const *ts)
         return TIME(TY_S * ts->tv_sec + ts->tv_nsec, CLOCK_REALTIME);
 }
 
-// os.sleep[C](t: Duration | Time[C]) -> Duration | nil
+// os.sleep(t: time::Timeout) -> Duration | nil
 TY_BUILTIN_RAW(os_sleep)
 {
         ASSERT_ARGC("os.sleep()", 1);
@@ -8509,7 +8509,7 @@ TY_BUILTIN_RAW(errno_name)
 }
 
 // time.now() -> Time[time::CLOCK_MONOTONIC]
-// time.now[C](clock: C) -> Time[C] where C: time::ClockID
+// time.now[C](clock: C) -> Time[C] where C: time::Clock
 TY_BUILTIN_RAW(time_now)
 {
         ASSERT_ARGC("time.now()", 0, 1);
@@ -8568,19 +8568,51 @@ EpochSeconds(Ty *ty, char const *_name__, int argc, int i)
         return (time_t)(ns / TY_S - (ns % TY_S < 0));
 }
 
+static struct tm
+record_tm(Ty *ty, Value const *v)
+{
+        struct tm tm = {0};
+// =============================================================================
+        Value *x;
+#define X(p, t, y, c)                                                          \
+        if ((x = tget_t(v, #p, VALUE_##t)) != NULL) {                          \
+                if (!(c)) {                                                    \
+                        zP("time: bad Tm.%s: %s (%s)", #p, SHOW(x, REPR), #c); \
+                }                                                              \
+                tm.tm_##p = y;                                                 \
+        }
+// =============================================================================
+        X(sec,    INTEGER, x->z,             x->z >= 0 && x->z <= 60);
+        X(min,    INTEGER, x->z,             x->z >= 0 && x->z <= 59);
+        X(hour,   INTEGER, x->z,             x->z >= 0 && x->z <= 23);
+        X(mday,   INTEGER, x->z,             x->z >= 1 && x->z <= 31);
+        X(mon,    INTEGER, x->z,             x->z >= 0 && x->z <= 11);
+        X(wday,   INTEGER, x->z,             x->z >= 0 && x->z <= 6);
+        X(yday,   INTEGER, x->z,             x->z >= 0 && x->z <= 365);
+        X(year,   INTEGER, x->z,             true);
+        X(isdst,  BOOLEAN, x->boolean,       true);
+        X(gmtoff, INTEGER, x->z,             true);
+        X(zone,   STRING,  TY_TMP_C_STR(*x), true);
+#undef X
+// =============================================================================
+        return tm;
+}
+
 static Value
-tm_record(Ty *ty, struct tm const *r)
+tm_record(Ty *ty, struct tm const *tm)
 {
         return vTn(
-                "sec",   INTEGER(r->tm_sec),
-                "min",   INTEGER(r->tm_min),
-                "hour",  INTEGER(r->tm_hour),
-                "mday",  INTEGER(r->tm_mday),
-                "mon",   INTEGER(r->tm_mon),
-                "year",  INTEGER(r->tm_year),
-                "wday",  INTEGER(r->tm_wday),
-                "yday",  INTEGER(r->tm_yday),
-                "isdst", BOOLEAN(r->tm_isdst)
+                "sec",    INTEGER(tm->tm_sec),
+                "min",    INTEGER(tm->tm_min),
+                "hour",   INTEGER(tm->tm_hour),
+                "mday",   INTEGER(tm->tm_mday),
+                "mon",    INTEGER(tm->tm_mon),
+                "year",   INTEGER(tm->tm_year),
+                "wday",   INTEGER(tm->tm_wday),
+                "yday",   INTEGER(tm->tm_yday),
+                "isdst",  BOOLEAN(tm->tm_isdst),
+                "gmtoff", INTEGER(tm->tm_gmtoff),
+                "zone",   (tm->tm_zone != NULL) ? vSsz(tm->tm_zone) : NIL
         );
 }
 
@@ -8988,29 +9020,25 @@ TY_BUILTIN_RAW(time_zonetime)
 {
         ASSERT_ARGC("time.zonetime()", 2);
 
-        Value zone    = ARGx(1, VALUE_STRING);
-        i64   seconds = EpochSeconds(ty, "time.zonetime()", argc, 0);
+        Value  zone = ARGx(1, VALUE_STRING);
+        i64 seconds = EpochSeconds(ty, "time.zonetime()", argc, 0);
+
         i32 offset;
         bool isdst;
-        if (!tz_offset_at((char const *)ss(zone), sN(zone), seconds, &offset, &isdst))
+
+        if (!tz_offset_at((char const *)ss(zone), sN(zone), seconds, &offset, &isdst)) {
                 return NIL;
+        }
 
         time_t adjusted = (time_t)(seconds + offset);
         struct tm r = {0};
         gmtime_r(&adjusted, &r);
-        return vTn(
-                "sec",     INTEGER(r.tm_sec),
-                "min",     INTEGER(r.tm_min),
-                "hour",    INTEGER(r.tm_hour),
-                "mday",    INTEGER(r.tm_mday),
-                "mon",     INTEGER(r.tm_mon),
-                "year",    INTEGER(r.tm_year),
-                "wday",    INTEGER(r.tm_wday),
-                "yday",    INTEGER(r.tm_yday),
-                "isdst",   BOOLEAN(isdst),
-                "gmtoff",  INTEGER(offset),
-                "zone",    zone
-        );
+
+        r.tm_gmtoff = offset;
+        r.tm_isdst  = isdst;
+        r.tm_zone   = TY_TMP_C_STR(zone);
+
+        return tm_record(ty, &r);
 }
 
 // time.gmtime(t: ?Time[time::CLOCK_REALTIME]) -> time::Tm
@@ -9065,13 +9093,29 @@ TY_BUILTIN_RAW(time_format)
 
 // time.strftime(
 //     fmt: String,
-//     t: Time[time::CLOCK_REALTIME] | {?sec: Int, ?min: Int, ?hour: Int, ?mday: Int, ?mon: Int, ?year: Int, ?wday: Int, ?yday: Int, ?isdst: Int | Bool, ?gmtoff: Int, ?zone: ?String} | nil = nil
+//     t: (
+//          Time[time::CLOCK_REALTIME]
+//        | {
+//              ?sec: Int,
+//              ?min: Int,
+//              ?hour: Int,
+//              ?mday: Int,
+//              ?mon: Int,
+//              ?year: Int,
+//              ?wday: Int,
+//              ?yday: Int,
+//              ?isdst: Int | Bool,
+//              ?gmtoff: Int,
+//              ?zone: ?String
+//          }
+//        | nil
+//     ) = nil
 // ) -> String
 TY_BUILTIN_RAW(time_strftime)
 {
         ASSERT_ARGC("time.strftime()", 1, 2);
 
-        struct tm t = {0};
+        struct tm tm = {0};
 
         Value fmt = ARGx(0, VALUE_STRING);
 
@@ -9080,37 +9124,18 @@ TY_BUILTIN_RAW(time_strftime)
                 if (v.type == VALUE_TIME) {
                         return TimeText(ty, &v, ss(fmt), sN(fmt), true);
                 } else if (v.type == VALUE_TUPLE) {
-                        Value *vp;
-                        if ((vp = tget_t(&v, "sec", VALUE_INTEGER)) != NULL)
-                                t.tm_sec = vp->z;
-                        if ((vp = tget_t(&v, "min", VALUE_INTEGER)) != NULL)
-                                t.tm_min = vp->z;
-                        if ((vp = tget_t(&v, "hour", VALUE_INTEGER)) != NULL)
-                                t.tm_hour = vp->z;
-                        if ((vp = tget_t(&v, "mday", VALUE_INTEGER)) != NULL)
-                                t.tm_mday = vp->z;
-                        if ((vp = tget_t(&v, "mon", VALUE_INTEGER)) != NULL)
-                                t.tm_mon = vp->z;
-                        if ((vp = tget_t(&v, "year", VALUE_INTEGER)) != NULL)
-                                t.tm_year = vp->z;
-                        if ((vp = tget_t(&v, "wday", VALUE_INTEGER)) != NULL)
-                                t.tm_wday = vp->z;
-                        if ((vp = tget_t(&v, "yday", VALUE_INTEGER)) != NULL)
-                                t.tm_yday = vp->z;
-                        if ((vp = tget_t(&v, "isdst", VALUE_INTEGER)) != NULL)
-                                t.tm_isdst = vp->z;
-
+                        tm = record_tm(ty, &v);
                 } else {
                         ARGx(1, VALUE_TIME, VALUE_TUPLE);
                         UNREACHABLE();
                 }
         } else {
                 time_t sec = time(NULL);
-                localtime_r(&sec, &t);
+                localtime_r(&sec, &tm);
         }
 
         char *tmp = TY_TMP();
-        int n = strftime(tmp, TY_TMP_N, TY_TMP_C_STR_B(fmt), &t);
+        int n = strftime(tmp, TY_TMP_N, TY_TMP_C_STR_B(fmt), &tm);
 
         if (n > 0) {
                 return vSs(tmp, n);
@@ -9146,22 +9171,10 @@ TY_BUILTIN_RAW(time_time)
                 return TIME(ChronoNow(ty, CLOCK_REALTIME), CLOCK_REALTIME);
         }
 
-        struct tm t = {0};
         Value v = ARGx(0, VALUE_TUPLE);
-        Value *vp;
+        struct tm t = record_tm(ty, &v);
 
-        if ((vp = tget_t(&v, "sec",   VALUE_INTEGER)) != NULL) { t.tm_sec   = vp->z;       }
-        if ((vp = tget_t(&v, "min",   VALUE_INTEGER)) != NULL) { t.tm_min   = vp->z;       }
-        if ((vp = tget_t(&v, "hour",  VALUE_INTEGER)) != NULL) { t.tm_hour  = vp->z;       }
-        if ((vp = tget_t(&v, "mday",  VALUE_INTEGER)) != NULL) { t.tm_mday  = vp->z;       }
-        if ((vp = tget_t(&v, "mon",   VALUE_INTEGER)) != NULL) { t.tm_mon   = vp->z;       }
-        if ((vp = tget_t(&v, "year",  VALUE_INTEGER)) != NULL) { t.tm_year  = vp->z;       }
-        if ((vp = tget_t(&v, "wday",  VALUE_INTEGER)) != NULL) { t.tm_wday  = vp->z;       }
-        if ((vp = tget_t(&v, "yday",  VALUE_INTEGER)) != NULL) { t.tm_yday  = vp->z;       }
-        if ((vp = tget_t(&v, "isdst", VALUE_BOOLEAN)) != NULL) { t.tm_isdst = vp->boolean; }
-
-        Value *utc = NAMED("utc");
-        i64    sec = (utc != NULL && value_truthy(ty, utc)) ? timegm(&t) : mktime(&t);
+        i64 sec = HAVE_FLAG("utc") ? timegm(&t) : mktime(&t);
 
         return TIME(ChronoSeconds(ty, sec), CLOCK_REALTIME);
 }
