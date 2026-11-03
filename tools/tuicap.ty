@@ -3179,7 +3179,7 @@ class Tracer {
 
     wait-ready(timeout: time::Timeout) -> Bool {
         let deadline = (timeout :: Duration) ? time.now() + timeout : timeout
-        while !ready? && alive? && time.now() < deadline {
+        while !ready? && alive? && time.until(deadline) > 0s {
             os.poll([(__out, os.POLLIN)], [], deadline)
             pump(__out)
         }

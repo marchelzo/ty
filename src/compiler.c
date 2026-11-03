@@ -13672,7 +13672,7 @@ ChronoArith(Expr const *e, Value *out)
                 if (both || ChronoTryScale(a.ns, &b, &ns) != CHRONO_OK) {
                         return false;
                 }
-                *out = TIMEDELTA(ns);
+                *out = ChronoScaled(&a, ns);
                 return true;
 
         case EXPRESSION_DIV:
@@ -13683,7 +13683,7 @@ ChronoArith(Expr const *e, Value *out)
                 if (both || ChronoTryDivide(a.ns, &b, &ns) != CHRONO_OK) {
                         return false;
                 }
-                *out = TIMEDELTA(ns);
+                *out = ChronoScaled(&a, ns);
                 return true;
 
         case EXPRESSION_PERCENT:

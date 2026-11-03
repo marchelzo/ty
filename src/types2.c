@@ -2248,6 +2248,15 @@ nominal_application(
         return apply_nominal(checker, nominal, arguments, argument_count, site);
 }
 
+static T2Type
+class_instance_type(T2Checker *checker, int class_id, Expr const *site)
+{
+        T2Type primitive = primitive_class_type(checker, class_id);
+
+        return (primitive != T2_TYPE_INVALID) ? primitive
+             :                                  nominal_application(checker, class_id, NULL, NULL, 0, site);
+}
+
 static int
 default_dict_class(T2Checker *checker)
 {
@@ -15983,9 +15992,43 @@ condition_test_type(T2Checker *checker, Expr const *source)
                 }
                 return joined;
 
+        case EXPRESSION_VALUE:
+                return (test->v->type == VALUE_CLASS) ? class_instance_type(checker, test->v->class, test)
+                     :                                  T2_TYPE_INVALID;
+
         default:
                 return condition_test_name(checker, source);
         }
+}
+
+static int
+constant_test(T2Checker *checker, Expr const *source)
+{
+        Expr const *test = (source == NULL) ? NULL : unfurl(source);
+        Expr const *subject;
+        T2Type      wanted;
+        int         known;
+
+        if (test == NULL || checker->ty == NULL) {
+                return -1;
+        }
+
+        if (test->type == EXPRESSION_PREFIX_BANG) {
+                known = constant_test(checker, test->operand);
+                return (known < 0) ? known : !known;
+        }
+
+        if (test->type != EXPRESSION_CHECK_MATCH) {
+                return -1;
+        }
+
+        subject = (test->left == NULL) ? NULL : unfurl(test->left);
+        wanted  = condition_test_type(checker, test->right);
+
+        return (subject == NULL)                   ? -1
+             : (subject->type != EXPRESSION_VALUE) ? -1
+             : (wanted == T2_TYPE_INVALID)         ? -1
+             :                                       t2_check(checker->ty, wanted, subject->v);
 }
 
 static bool
@@ -18624,6 +18667,17 @@ ensure_resolved_binding(T2Checker *checker, Symbol const *symbol)
         return binding;
 }
 
+static T2Type
+class_value_type(T2Checker *checker, Class const *class, Expr const *site)
+{
+        Symbol const *var     = (class != NULL && class->def != NULL) ? class->def->class->var : NULL;
+        T2Binding    *binding = (var == NULL) ? NULL : ensure_resolved_binding(checker, var);
+        T2Type        type    = instantiate_binding(checker, binding, site);
+
+        return (type == T2_TYPE_INVALID) ? t2_primitive(checker->universe, T2_TYPE_DYNAMIC)
+             :                             type;
+}
+
 static bool
 spread_in_arguments(ExprVec const *arguments)
 {
@@ -18923,9 +18977,11 @@ infer_expression(T2Checker *checker, Expr const *source)
         case EXPRESSION_INTEGER:
                 result = t2_literal_int(checker->universe, expression->integer);
                 break;
+
         case EXPRESSION_BOOLEAN:
                 result = t2_literal_bool(checker->universe, expression->boolean);
                 break;
+
         case EXPRESSION_STRING:
                 result = t2_literal_string_n(
                         checker->universe,
@@ -18933,6 +18989,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                         expression->string.length
                 );
                 break;
+
         case EXPRESSION_SPECIAL_STRING:
         {
                 T2Type payload = t2_primitive(checker->universe, T2_TYPE_NEVER);
@@ -19020,6 +19077,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_REGEX:
         case EXPRESSION_DYNAMIC_REGEX:
         {
@@ -19060,18 +19118,23 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_REAL:
                 result = t2_primitive(checker->universe, T2_TYPE_FLOAT);
                 break;
+
         case EXPRESSION_DURATION:
                 result = nominal_application(checker, CLASS_DURATION, "Duration", NULL, 0, expression);
                 break;
+
         case EXPRESSION_NIL:
                 result = known_nil_type(checker);
                 break;
+
         case EXPRESSION_MATCH_ANY:
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_IDENTIFIER:
         case EXPRESSION_SELF:
         case EXPRESSION_SUPER:
@@ -19151,10 +19214,12 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_SPREAD:
         case EXPRESSION_SPLAT:
                 result = infer_expression(checker, expression->value);
                 break;
+
         case EXPRESSION_ARRAY:
         case EXPRESSION_SET:
         {
@@ -19210,6 +19275,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_ARRAY_COMPR:
         case EXPRESSION_SET_COMPR:
         {
@@ -19261,6 +19327,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_DICT:
         {
                 if (
@@ -19387,6 +19454,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_DICT_COMPR:
         {
                 usize binding_mark = vN(checker->bindings);
@@ -19493,6 +19561,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_TUPLE:
         case EXPRESSION_LIST:
         {
@@ -19527,14 +19596,15 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_TAG:
                 result = infer_tag_value(
                         checker,
                         expression,
                         t2_primitive(checker->universe, T2_TYPE_NEVER)
-                )
-                ;
+                );
                 break;
+
         case EXPRESSION_TAG_APPLICATION:
         {
                 T2Type payload = infer_expression(checker, expression->tagged);
@@ -19561,6 +19631,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_MATCH:
         {
                 T2Type inferred_subject = infer_expression(checker, expression->subject);
@@ -19658,41 +19729,43 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_COMPILE_TIME:
         case EXPRESSION_LANG_LITERAL:
                 defer_node(checker, T2_DEFER_COMPILE_TIME, expression, NULL);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_CONDITIONAL:
         {
                 (void)infer_expression(checker, expression->cond);
-                usize binding_mark = vN(checker->bindings);
-                T2Type *before = snapshot_refinements(checker, binding_mark);
+
+                int     known        = constant_test(checker, expression->cond);
+                T2Type  never        = t2_primitive(checker->universe, T2_TYPE_NEVER);
+                usize   binding_mark = vN(checker->bindings);
+                T2Type *before       = snapshot_refinements(checker, binding_mark);
+
                 apply_condition_refinements(checker, expression->cond, true);
-                T2Type then_type = infer_expression_with_hint(
-                        checker,
-                        expression->then,
-                        hint
-                );
-                T2Type *then_bindings = snapshot_effective_types(
-                        checker,
-                        binding_mark
-                );
+                T2Type then_type = (known == 0) ? never
+                                 :                infer_expression_with_hint(
+                                                        checker,
+                                                        expression->then,
+                                                        hint
+                                                  );
+                T2Type *then_bindings = snapshot_effective_types(checker, binding_mark);
                 restore_refinements(checker, before, binding_mark);
+
                 apply_condition_refinements(checker, expression->cond, false);
-                T2Type else_type = (expression->_else == NULL)
-                                 ? t2_primitive(checker->universe, T2_TYPE_NIL)
-                                 : infer_expression_with_hint(
-                                         checker,
-                                         expression->_else,
-                                         hint
-                                   )
-                ;
-                T2Type *else_bindings = snapshot_effective_types(
-                        checker,
-                        binding_mark
-                );
+                T2Type else_type = (known             == 1   ) ? never
+                                 : (expression->_else == NULL) ? t2_primitive(checker->universe, T2_TYPE_NIL)
+                                 :                               infer_expression_with_hint(
+                                                                        checker,
+                                                                        expression->_else,
+                                                                        hint
+                                                                 );
+                T2Type *else_bindings = snapshot_effective_types(checker, binding_mark);
                 restore_refinements(checker, before, binding_mark);
+
                 merge_branch_refinements(
                         checker,
                         then_bindings,
@@ -19701,12 +19774,15 @@ infer_expression(T2Checker *checker, Expr const *source)
                         true,
                         binding_mark
                 );
+
                 ty_free(before);
                 ty_free(then_bindings);
                 ty_free(else_bindings);
+
                 result = t2_join(checker->universe, then_type, else_type);
                 break;
         }
+
         case EXPRESSION_FUNCTION_CALL:
         {
                 usize positional_count = vN(expression->args);
@@ -19816,9 +19892,11 @@ infer_expression(T2Checker *checker, Expr const *source)
                 ty_free(keyword_arguments);
                 break;
         }
+
         case EXPRESSION_OPERATOR:
                 result = infer_operator_value(checker, expression);
                 break;
+
         case EXPRESSION_USER_OP:
         {
                 (void)infer_expression(checker, expression->sc);
@@ -19916,6 +19994,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_PLUS:
         case EXPRESSION_MINUS:
         case EXPRESSION_STAR:
@@ -19941,9 +20020,9 @@ infer_expression(T2Checker *checker, Expr const *source)
                         infer_expression(checker, expression->right),
                         expression,
                         true
-                )
-                ;
+                );
                 break;
+
         case EXPRESSION_UNARY_OP:
         {
                 T2Type operand = infer_expression(checker, expression->operand);
@@ -19980,6 +20059,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_AND:
         case EXPRESSION_OR:
         {
@@ -20018,6 +20098,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 result = t2_join(checker->universe, left, right);
                 break;
         }
+
         case EXPRESSION_WTF:
         {
                 T2Type left = resolved_type_head(
@@ -20060,25 +20141,22 @@ infer_expression(T2Checker *checker, Expr const *source)
                 result = t2_join(checker->universe, present, right);
                 break;
         }
+
         case EXPRESSION_SUBSCRIPT:
                 result = infer_index_access(checker, expression, T2_TYPE_INVALID);
                 break;
+
         case EXPRESSION_SAFE_SUBSCRIPT:
                 result = infer_safe_index_access(checker, expression);
                 break;
+
         case EXPRESSION_SLICE:
         {
                 T2Type nil = t2_primitive(checker->universe, T2_TYPE_NIL);
                 T2Type bounds[3] = {
-                        (expression->slice.i == NULL)
-                        ? nil
-                        : infer_expression(checker, expression->slice.i),
-                        (expression->slice.j == NULL)
-                        ? nil
-                        : infer_expression(checker, expression->slice.j),
-                        (expression->slice.k == NULL)
-                        ? nil
-                        : infer_expression(checker, expression->slice.k)
+                        (expression->slice.i == NULL) ? nil : infer_expression(checker, expression->slice.i),
+                        (expression->slice.j == NULL) ? nil : infer_expression(checker, expression->slice.j),
+                        (expression->slice.k == NULL) ? nil : infer_expression(checker, expression->slice.k)
                 };
                 result = infer_slice_type(
                         checker,
@@ -20089,6 +20167,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_MEMBER_ACCESS:
         case EXPRESSION_SELF_ACCESS:
         {
@@ -20106,6 +20185,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_DYN_MEMBER_ACCESS:
         {
                 T2Type object = infer_expression(checker, expression->object);
@@ -20132,6 +20212,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_METHOD_CALL:
         {
                 char const *name = expression->method->identifier;
@@ -20263,6 +20344,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 ty_free(kwargs);
                 break;
         }
+
         case EXPRESSION_DYN_METHOD_CALL:
         {
                 T2Type object = infer_expression(checker, expression->object);
@@ -20298,6 +20380,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_EQ:
         case EXPRESSION_MAYBE_EQ:
         {
@@ -20309,26 +20392,27 @@ infer_expression(T2Checker *checker, Expr const *source)
                         result = infer_unsafe_assignment(checker, expression);
                         break;
                 }
+
                 T2SolverMark assignment = t2_solver_mark(checker->solver);
-                bool list_target = is_value_list_target(expression->target);
+                bool        list_target = is_value_list_target(expression->target);
+
                 T2Type expected  = (!list_target && fresh_literal_expression(expression->value))
                                  ? assignment_expected_type(checker, expression->target)
                                  : T2_TYPE_INVALID;
                 T2Type value = T2_TYPE_INVALID;
+
                 if (expected != T2_TYPE_INVALID) {
                         T2SolverMark contextual = t2_solver_mark(checker->solver);
-                        if (contextual_fresh_literal(
-                                checker,
-                                expression->value,
-                                expected
-                        )) {
+                        if (contextual_fresh_literal(checker, expression->value, expected)) {
                                 t2_solver_commit(checker->solver, contextual);
                                 value = expected;
                         } else {
                                 t2_solver_rollback(checker->solver, contextual);
                         }
                 }
+
                 bool valid;
+
                 if (list_target) {
                         T2Type *items = infer_value_list(
                                 checker,
@@ -20371,6 +20455,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                                 );
                         }
                 }
+
                 if (
                         !valid
                      && !t2_solver_cancel_obligations_since(
@@ -20380,10 +20465,12 @@ infer_expression(T2Checker *checker, Expr const *source)
                 ) {
                         checker->failed = true;
                 }
+
                 t2_solver_commit(checker->solver, assignment);
                 result = valid ? value : t2_primitive(checker->universe, T2_TYPE_ERROR);
                 break;
         }
+
         case EXPRESSION_PLUS_EQ:
         case EXPRESSION_STAR_EQ:
         case EXPRESSION_DIV_EQ:
@@ -20396,19 +20483,20 @@ infer_expression(T2Checker *checker, Expr const *source)
         case EXPRESSION_SHR_EQ:
         {
                 T2SolverMark assignment = t2_solver_mark(checker->solver);
-                uint8_t operation       = EXPRESSION_PLUS;
+                u8           operation  = EXPRESSION_PLUS;
+
                 switch (expression->type) {
-                case EXPRESSION_STAR_EQ:  operation = EXPRESSION_STAR; break;
-                case EXPRESSION_DIV_EQ:   operation = EXPRESSION_DIV; break;
+                case EXPRESSION_STAR_EQ:  operation = EXPRESSION_STAR;    break;
+                case EXPRESSION_DIV_EQ:   operation = EXPRESSION_DIV;     break;
                 case EXPRESSION_MOD_EQ:   operation = EXPRESSION_PERCENT; break;
-                case EXPRESSION_MINUS_EQ: operation = EXPRESSION_MINUS; break;
+                case EXPRESSION_MINUS_EQ: operation = EXPRESSION_MINUS;   break;
                 case EXPRESSION_AND_EQ:   operation = EXPRESSION_BIT_AND; break;
-                case EXPRESSION_OR_EQ:    operation = EXPRESSION_BIT_OR; break;
-                case EXPRESSION_XOR_EQ:   operation = EXPRESSION_XOR; break;
-                case EXPRESSION_SHL_EQ:   operation = EXPRESSION_SHL; break;
-                case EXPRESSION_SHR_EQ:   operation = EXPRESSION_SHR; break;
-                default: break;
+                case EXPRESSION_OR_EQ:    operation = EXPRESSION_BIT_OR;  break;
+                case EXPRESSION_XOR_EQ:   operation = EXPRESSION_XOR;     break;
+                case EXPRESSION_SHL_EQ:   operation = EXPRESSION_SHL;     break;
+                case EXPRESSION_SHR_EQ:   operation = EXPRESSION_SHR;     break;
                 }
+
                 T2Type target_type = infer_expression(checker, expression->target);
                 T2Type value_type  = infer_expression(checker, expression->value);
                 T2Type mutated = mutating_operator_result(
@@ -20418,11 +20506,13 @@ infer_expression(T2Checker *checker, Expr const *source)
                         value_type,
                         expression
                 );
+
                 if (mutated != T2_TYPE_INVALID) {
                         t2_solver_commit(checker->solver, assignment);
                         result = mutated;
                         break;
                 }
+
                 T2Type combined = in_place_array_append(
                         checker,
                         operation,
@@ -20430,6 +20520,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                         value_type,
                         expression
                 );
+
                 if (combined == T2_TYPE_INVALID) {
                         combined = infer_binary_pair(
                                 checker,
@@ -20440,6 +20531,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                                 true
                         );
                 }
+
                 bool valid = assign_lvalue(checker, expression->target, combined, false);
                 if (
                         !valid
@@ -20450,33 +20542,36 @@ infer_expression(T2Checker *checker, Expr const *source)
                 ) {
                         checker->failed = true;
                 }
+
                 t2_solver_commit(checker->solver, assignment);
                 result = valid ? combined : t2_primitive(checker->universe, T2_TYPE_ERROR);
                 break;
         }
+
         case EXPRESSION_PREFIX_MINUS:
                 result = infer_prefix_minus_type(
                         checker,
                         infer_expression(checker, expression->operand),
                         expression,
                         true
-                )
-                ;
+                );
                 break;
+
         case EXPRESSION_PREFIX_BANG:
         case EXPRESSION_PREFIX_QUESTION:
                 (void)infer_expression(checker, expression->operand);
                 result = t2_primitive(checker->universe, T2_TYPE_BOOL);
                 break;
+
         case EXPRESSION_PREFIX_HASH:
                 result = infer_count_type(
                         checker,
                         infer_expression(checker, expression->operand),
                         expression,
                         true
-                )
-                ;
+                );
                 break;
+
         case EXPRESSION_ENTER:
         {
                 T2Type operand    = infer_expression(checker, expression->operand);
@@ -20513,14 +20608,15 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_PREFIX_AT:
                 result = infer_tag_value_type(
                         checker,
                         infer_expression(checker, expression->operand),
                         expression
-                )
-                ;
+                );
                 break;
+
         case EXPRESSION_PREFIX_INC:
         case EXPRESSION_PREFIX_DEC:
         case EXPRESSION_POSTFIX_INC:
@@ -20542,6 +20638,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 result = operand;
                 break;
         }
+
         case EXPRESSION_DOT_DOT:
         case EXPRESSION_DOT_DOT_DOT:
         {
@@ -20582,6 +20679,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                        : t2_primitive(checker->universe, T2_TYPE_ERROR);
                 break;
         }
+
         case EXPRESSION_IN:
         case EXPRESSION_NOT_IN:
         {
@@ -20603,16 +20701,19 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_CAST:
                 (void)infer_expression(checker, expression->left);
                 result = lower_type(checker, expression->right);
                 break;
+
         case EXPRESSION_FUNCTION:
         case EXPRESSION_IMPLICIT_FUNCTION:
         case EXPRESSION_GENERATOR:
         case EXPRESSION_MULTI_FUNCTION:
                 result = infer_function_expression(checker, expression);
                 break;
+
         case EXPRESSION_WITH:
         {
                 usize binding_mark = vN(checker->bindings);
@@ -20627,13 +20728,16 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_STATEMENT:
                 result = infer_statement(checker, expression->statement).value;
                 break;
+
         case EXPRESSION_THROW:
                 (void)infer_expression(checker, expression->throw);
                 result = t2_primitive(checker->universe, T2_TYPE_NEVER);
                 break;
+
         case EXPRESSION_YIELD:
         {
                 T2Type yielded = (vN(expression->es) == 0)
@@ -20684,9 +20788,11 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_DEFINED:
                 result = t2_primitive(checker->universe, T2_TYPE_BOOL);
                 break;
+
         case EXPRESSION_IFDEF:
                 if (expression->symbol != NULL) {
                         T2Binding *binding = ensure_binding(checker, expression->symbol);
@@ -20697,6 +20803,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 defer_node(checker, T2_DEFER_IFDEF, expression, expression->identifier);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_TEMPLATE:
                 for (int i = 0; i < vN(TMX(&expression->template)->holes); ++i) {
                         Expr const *hole = v__(TMX(&expression->template)->holes, i);
@@ -20716,22 +20823,26 @@ infer_expression(T2Checker *checker, Expr const *source)
                 defer_node(checker, T2_DEFER_TEMPLATE, expression, NULL);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_TEMPLATE_XHOLE:
                 result = infer_expression(checker, expression->hole.expr);
                 default_dynamic_callable_metas(checker, result, 0);
                 break;
+
         case EXPRESSION_TEMPLATE_HOLE:
         case EXPRESSION_TEMPLATE_VHOLE:
         case EXPRESSION_TEMPLATE_THOLE:
                 defer_node(checker, T2_DEFER_TEMPLATE_HOLE, expression, NULL);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_PACK_UNION:
         case EXPRESSION_PACK_INTERSECT:
                 (void)infer_expression(checker, expression->operand);
                 defer_node(checker, T2_DEFER_PACK_FOLD, expression, NULL);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_TYPE_OF:
         {
                 T2Type instance = typeof_operand_type(checker, expression->operand);
@@ -20746,6 +20857,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_TYPE:
         {
                 T2Type instance = lower_type(checker, expression->constraint);
@@ -20760,6 +20872,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_TYPE_UNION:
         {
                 T2Type instance = lower_type(checker, expression);
@@ -20774,6 +20887,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 );
                 break;
         }
+
         case EXPRESSION_RESOURCE_BINDING:
         case EXPRESSION_MATCH_NOT_NIL:
         case EXPRESSION_MATCH_REST:
@@ -20795,6 +20909,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 }
                 break;
         }
+
         case EXPRESSION_MUST_EQUAL:
         {
                 T2Binding *binding = ensure_binding(checker, expression->symbol);
@@ -20803,9 +20918,11 @@ infer_expression(T2Checker *checker, Expr const *source)
                        : instantiate_binding(checker, binding, expression);
                 break;
         }
+
         case EXPRESSION_RESOLVED:
                 result = infer_expression(checker, expression->value);
                 break;
+
         case EXPRESSION_MODULE:
         case EXPRESSION_NAMESPACE:
                 result = nominal_application(
@@ -20815,18 +20932,43 @@ infer_expression(T2Checker *checker, Expr const *source)
                         NULL,
                         0,
                         expression
-                )
-                ;
+                );
                 break;
+
         case EXPRESSION_TRACE:
         case EXPRESSION_CTX_INFO:
                 defer_node(checker, T2_DEFER_RUNTIME_CONTEXT, expression, NULL);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         case EXPRESSION_VALUE:
-                defer_node(checker, T2_DEFER_RUNTIME_VALUE, expression, NULL);
-                result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
+        {
+                i32 class = ClassOf(expression->v);
+                switch (class) {
+                case CLASS_BOTTOM:
+                        defer_node(checker, T2_DEFER_RUNTIME_VALUE, expression, NULL);
+                        result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
+                        break;
+
+                case CLASS_TOP:
+                        result = t2_primitive(checker->universe, T2_TYPE_ANY);
+                        break;
+
+                case CLASS_NIL:
+                        result = known_nil_type(checker);
+                        break;
+
+                case CLASS_CLASS:
+                        result = class_value_type(checker, class_get(checker->ty, expression->v->class), expression);
+                        break;
+
+                default:
+                        result = class_instance_type(checker, class, expression);
+                        break;
+                }
                 break;
+        }
+
         case EXPRESSION_ERROR:
                 add_diagnostic(
                         checker,
@@ -20837,10 +20979,10 @@ infer_expression(T2Checker *checker, Expr const *source)
                         T2_TYPE_INVALID,
                         "%s",
                         (expression->message == NULL) ? "invalid source expression" : expression->message
-                )
-                ;
+                );
                 result = t2_primitive(checker->universe, T2_TYPE_ERROR);
                 break;
+
         case EXPRESSION_MACRO_INVOCATION:
         case EXPRESSION_FUN_MACRO_INVOCATION:
         case EXPRESSION_PLACEHOLDER:
@@ -20857,10 +20999,10 @@ infer_expression(T2Checker *checker, Expr const *source)
                         T2_TYPE_INVALID,
                         "internal expression `%s` reached types2 before expansion completed",
                         construct_name(expression->type)
-                )
-                ;
+                );
                 result = t2_primitive(checker->universe, T2_TYPE_ERROR);
                 break;
+
         case EXPRESSION_UNSAFE:
         case EXPRESSION_EVAL:
                 checker->unsafe += RunningTests && (expression->type == EXPRESSION_UNSAFE);
@@ -20871,6 +21013,7 @@ infer_expression(T2Checker *checker, Expr const *source)
                 defer_node(checker, T2_DEFER_UNSAFE_EVAL, expression, NULL);
                 result = t2_primitive(checker->universe, T2_TYPE_DYNAMIC);
                 break;
+
         default:
                 checker->unsupported_nodes += checker->muted == 0;
                 checker->unsupported_constructs[expression->type] += checker->muted == 0;
@@ -27755,11 +27898,17 @@ infer_statement_once(T2Checker *checker, Stmt const *statement)
                                 false
                         );
                 }
-                T2Flow then_flow = infer_statement_with_hint(
-                        checker,
-                        statement->_if.then,
-                        hint
-                );
+                struct condpart const *only = (part_count == 1) ? v__(statement->_if.parts, 0) : NULL;
+                int    test  = (only != NULL && only->target == NULL) ? constant_test(checker, only->e) : -1;
+                int    known = (test < 0) ? test : (test != negated);
+                T2Type never = t2_primitive(checker->universe, T2_TYPE_NEVER);
+                T2Flow dead  = { .value = never, .returns = never };
+                T2Flow then_flow = (known == 0) ? dead
+                                 :                infer_statement_with_hint(
+                                                        checker,
+                                                        statement->_if.then,
+                                                        hint
+                                                  );
                 T2Type *then_bindings = snapshot_effective_types(
                         checker,
                         binding_mark
@@ -27777,14 +27926,13 @@ infer_statement_once(T2Checker *checker, Stmt const *statement)
                                 negated && (part->target != NULL)
                         );
                 }
-                T2Flow else_flow = (statement->_if._else == NULL)
-                                 ? flow_fallthrough(checker, nil)
-                                 : infer_statement_with_hint(
-                                         checker,
-                                         statement->_if._else,
-                                         hint
-                                   )
-                ;
+                T2Flow else_flow = (known == 1)                   ? dead
+                                 : (statement->_if._else == NULL) ? flow_fallthrough(checker, nil)
+                                 :                                  infer_statement_with_hint(
+                                                                           checker,
+                                                                           statement->_if._else,
+                                                                           hint
+                                                                    );
                 T2Type *else_bindings = snapshot_effective_types(
                         checker,
                         binding_mark

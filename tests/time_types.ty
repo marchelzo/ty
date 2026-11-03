@@ -83,7 +83,9 @@ pub fn duration-algebra() {
     assert(!((2s - 500ms) :: Duration))
     assert(500ms - 2s == -(1.5s))
     assert(3 * 1s == 3s && 1s * 3 == 3s)
-    assert((3 * 1s) :: TimeDelta)
+    assert(((3 * 1s) :: Duration) && ((0.01 * 1s) :: Duration) && ((1s / 4) :: Duration))
+    assert(!((1s * -2) :: Duration) && !((1s / -2) :: Duration))
+    assert(!(((2s - 1s) * 2) :: Duration))
     assert(1s * 1.5 == 1.5s)
     assert(1s / 4 == 250ms)
     assert(1s / 0.5 == 2s)
@@ -385,14 +387,23 @@ pub fn folded-constants-match-the-runtime() {
     let three: Any = 3s
     let k:     Any = 3
     let x:     Any = 1.5
-    let folded  = [1s + 2s, -(2s), 3 * 1s, 1s * 1.5, 1s / 3, 3s / 2s, 3s % 2s, 1s - 3s, -(-(1s)) + 2s, 2 * 3 * 1s]
-    let runtime = [one + two, -two, k * one, one * x, one / k, three / two, three % two, one - three, -(-one) + two, 2 * k * one]
+    let folded  = [1s + 2s, -(2s), 3 * 1s, 1s * 1.5, 1s / 3, 3s / 2s, 3s % 2s, 1s - 3s, -(-(1s)) + 2s, 2 * 3 * 1s, 1s * -1.5, 1s / -3]
+    let runtime = [one + two, -two, k * one, one * x, one / k, three / two, three % two, one - three, -(-one) + two, 2 * k * one, one * -x, one / -k]
     assert(folded == runtime)
     assert(folded.map(type) == runtime.map(type))
     let zero: Any = 0
     assert-throws(1s / 0, ZeroDivisionError)
     assert-throws(1s / zero, ZeroDivisionError)
     assert-throws(9223372036854775807d * 9223372036854775807, RuntimeError)
+}
+
+pub fn folded-constants-keep-their-types() {
+    assert(str(typeof(0.01 * 1s)) == 'Duration')
+    assert(str(typeof(1s / 4)) == 'Duration')
+    assert(str(typeof(5s - 2s)) == 'TimeDelta')
+    assert(str(typeof(1s * -2)) == 'TimeDelta')
+    assert(compile('import os\nos.sleep(0.01 * 1s)') == '')
+    assert('bad-call' in compile('import os\nos.sleep(0.01 * -1s)'))
 }
 
 const NEGATIVE = -5s

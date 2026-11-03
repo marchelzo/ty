@@ -59,6 +59,13 @@ IsDelta(Value v)
         return (v.type == VALUE_DURATION || v.type == VALUE_TIMEDELTA);
 }
 
+inline static Value
+ChronoScaled(Value const *d, i128 ns)
+{
+        return (d->type == VALUE_DURATION && ns >= 0) ? DURATION(ns)
+             :                                          TIMEDELTA(ns);
+}
+
 inline static bool
 IsWallClock(i64 clk)
 {

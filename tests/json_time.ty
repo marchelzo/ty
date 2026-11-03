@@ -1,0 +1,113 @@
+import json
+import time
+import date (Zoned)
+
+use Wall    = Time[time::CLOCK_REALTIME]
+use Mono    = Time[time::CLOCK_MONOTONIC]
+use Deltas  = Array[TimeDelta]
+use Maybe   = Array[?Duration]
+use Either  = Array[Int | Duration]
+use Stamped = {at: Wall, took: Duration, skew: TimeDelta, ?mono: Mono}
+
+class Job {
+    at: Wall
+    every: Duration
+}
+
+fn rejects?(schema, text: String) -> Bool {
+    try {
+        json.parse(schema, text)
+    } catch _: JSONError {
+        return true
+    }
+    false
+}
+
+pub fn nanosecond-integers() {
+    assert(json.parse(Duration, '1500000000') == 1.5s)
+    assert(json.parse(Deltas, '[-1500000000, 0]') == [TimeDelta(-1500000000), TimeDelta(0)])
+
+    let at = json.parse(Mono, '42')
+    assert(at.clock == time::CLOCK_MONOTONIC && at - Time(time::CLOCK_MONOTONIC, 0) == 42ns)
+}
+
+pub fn wall-clock-integers-guess-their-units() {
+    let at = Zoned.parse('2023-11-14T22:13:20.123456789Z').instant
+    for (text, unit) in [
+        ('1700000000',          1s),
+        ('1700000000123',       1ms),
+        ('1700000000123456',    1us),
+        ('1700000000123456789', 1ns)
+    ] {
+        assert(json.parse(Wall, text) == at - (at - time::UNIX_EPOCH) % unit, text)
+    }
+    assert(json.parse(Wall, '-86400') == time::UNIX_EPOCH - 1d)
+    assert(json.parse(Wall, '0') == time::UNIX_EPOCH)
+}
+
+pub fn fractional-wall-clock-numbers() {
+    let at = Zoned.parse('2023-11-14T22:13:20.123456789Z').instant
+    for text in [
+        '1700000000.123456789',
+        '1700000000123.456789',
+        '1700000000123456.789',
+        '1700000000123456789.0',
+        '1700000000.1234567891234'
+    ] {
+        assert(json.parse(Wall, text) == at, text)
+    }
+    assert(json.parse(Wall, '-1.5') == time::UNIX_EPOCH - 1.5s)
+    assert(json.parse(Wall, '-0.25') == time::UNIX_EPOCH - 250ms)
+    assert(json.parse(Wall, '0.5') == time::UNIX_EPOCH + 500ms)
+}
+
+pub fn encode-round-trips() {
+    let now  = time.now(time::CLOCK_REALTIME)
+    let huge = 9223372036854775807d * 1000
+    assert(json.parse(Wall, json.encode(now)) == now)
+    assert(json.parse(TimeDelta, json.encode(huge)) == huge)
+    assert(json.parse(TimeDelta, json.encode(-huge)) == -huge)
+}
+
+pub fn duration-strings() {
+    assert(json.parse(Duration, '"250ms"') == 250ms)
+    assert(json.parse(Deltas, '["-2m", "90s"]') == [-2m, 90s])
+    assert(json.parse(Job, '{"at": 0, "every": "1h"}').every == 1h)
+}
+
+pub fn rfc-3339-instants() {
+    let s = json.parse(Stamped, '{"at": "2024-03-10T12:34:56.789+02:00", "took": 3, "skew": -3}')
+    assert(s.at == Zoned.parse('2024-03-10T10:34:56.789Z').instant)
+    assert(s.took == 3ns && s.skew == -3ns && s.?mono == nil)
+}
+
+pub fn unions() {
+    assert(json.parse(Maybe, '[null, 5, "5s"]') == [nil, 5ns, 5s])
+
+    let xs = json.parse(Either, '[1, "1s"]')
+    assert(xs[0] :: Int && xs[1] == 1s)
+}
+
+pub fn rejects-bad-input() {
+    for (schema, text) in [
+        (Duration,  '-5'),
+        (Duration,  '"-5s"'),
+        (Duration,  '1.5'),
+        (Duration,  '1e9'),
+        (Duration,  '01'),
+        (Duration,  '"soon"'),
+        (Duration,  '1701411834604692317316873037158841057270'),
+        (TimeDelta, 'true'),
+        (TimeDelta, '1.5'),
+        (Mono,      '1.5'),
+        (Wall,      '1700000000.'),
+        (Wall,      '1.7e9'),
+        (Wall,      '1700000000.5e3'),
+        (Wall,      '.5'),
+        (Mono,      '"2024-03-10T12:34:56Z"'),
+        (Wall,      '"2024-03-10T12:34:56"'),
+        (Wall,      '"2024-02-30T12:34:56Z"')
+    ] {
+        assert(rejects?(schema, text), text)
+    }
+}

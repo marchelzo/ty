@@ -1,0 +1,46 @@
+import ffi as c
+import ty
+
+class Point {
+    x: Int
+    static ctype() { 'point' }
+}
+
+macro ctype-of(e) {
+    let v = ty.Value(ty.eval(e, ty.scope()))
+    $$[ ($$v :: $${Ptr}) ? $$v : $$v.ctype() $$]
+}
+
+macro unless-ptr(e) {
+    let v = ty.Value(ty.eval(e, ty.scope()))
+    $$[ !($$v :: $${Ptr}) ? $$v.ctype() : $$v $$]
+}
+
+macro bump(e) {
+    let v = ty.Value(ty.eval(e, ty.scope()))
+    $$[ do {
+        if $$v :: Int {
+            $$v + 1
+        } else {
+            $$v.ctype()
+        }
+    } $$]
+}
+
+pub fn ternaries-skip-the-branch-a-constant-cannot-take() {
+    let p = ctype-of(c.int)
+    let s = ctype-of(Point)
+    assert(p == c.int && s == 'point')
+    assert(str(typeof p) == 'Ptr[Dynamic]')
+    assert(str(typeof s) == "'point'")
+}
+
+pub fn negated-tests-flip-the-live-branch() {
+    let p = unless-ptr(c.int)
+    assert(p == c.int && str(typeof p) == 'Ptr[Dynamic]')
+}
+
+pub fn if-statements-skip-it-too() {
+    let n = bump(41)
+    assert(n == 42 && str(typeof n) == 'Int')
+}

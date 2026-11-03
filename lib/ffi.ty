@@ -756,7 +756,11 @@ fn strct() {
             i = #structArgs
 
             let mkstruct = (t, n) -> c.struct(*[t for ..n])
-            let ctype    = $$[ ($$t :: $${Ptr}) ? $$t : $$t.ctype() $$]
+            let ctype    = match t {
+                ty.Value(_ :: Ptr) => t,
+                ty.Value(_)        => $$[ $$t.ctype() $$],
+                _                  => $$[ ($$t :: $${Ptr}) ? $$t : $$t.ctype() $$]
+            }
 
             if count != nil {
                 structArgs.push(ty.Arg(arg: $$[ $${mkstruct}($$ctype, $$count) $$]))
@@ -800,9 +804,11 @@ fn strct() {
                 $${c.store}($$t, $${ptr::typed}($${c.pmember}($$ctype, self.`<p>`, $${i}), $${c.u8}) + $$off, `<member>`)
             $$]
 
-            let getter-body = $$[
-                ($${type}($$t) == Class) ? $$t($$pmem) : $$mem
-            $$]
+            let getter-body = match t {
+                ty.Value(_ :: Class) => $$[ $$t($$pmem) $$],
+                ty.Value(_)          => mem,
+                _                    => $$[ ($${type}($$t) == Class) ? $$t($$pmem) : $$mem $$]
+            }
 
             let setter-body = $$[
                 ($${type}($$t) == Class) ? die('not implemented') : $$store

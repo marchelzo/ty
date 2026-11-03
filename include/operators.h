@@ -178,7 +178,7 @@ op_builtin_mul(Ty *ty)
         case PACK_TYPES(VALUE_TIMEDELTA, VALUE_INTEGER):
         case PACK_TYPES(VALUE_DURATION,  VALUE_REAL):
         case PACK_TYPES(VALUE_TIMEDELTA, VALUE_REAL):
-                COMPLETE(TIMEDELTA(ChronoScale(ty, left->ns, right)));
+                COMPLETE(ChronoScaled(left, ChronoScale(ty, left->ns, right)));
 
         case PAIR_OF(VALUE_INTEGER):
                 COMPLETE(INTEGER(left->z * right->z));
@@ -290,7 +290,7 @@ op_builtin_div(Ty *ty)
         case PACK_TYPES(VALUE_TIMEDELTA, VALUE_INTEGER):
         case PACK_TYPES(VALUE_DURATION,  VALUE_REAL):
         case PACK_TYPES(VALUE_TIMEDELTA, VALUE_REAL):
-                COMPLETE(TIMEDELTA(ChronoDivide(ty, left->ns, right)));
+                COMPLETE(ChronoScaled(left, ChronoDivide(ty, left->ns, right)));
 
         case PAIR_OF(VALUE_DURATION):
         case PAIR_OF(VALUE_TIMEDELTA):

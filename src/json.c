@@ -338,6 +338,9 @@ enum {
         JN_LSTR,
         JN_LINT,
         JN_LBOOL,
+        JN_TIME,
+        JN_DURATION,
+        JN_DELTA,
         JN_CHECK,
         JN_ARRAY,
         JN_SET,
@@ -405,6 +408,7 @@ struct jsum {
         u32     n;
         bool    str;
         bool    chk;
+        bool    tim;
         bool    filter;
         JTab    lits;
         JList   num;
@@ -1366,16 +1370,59 @@ fill_tuple(Ty *ty, JNode *n, T2Type t, usize typed)
         n->kind = JN_TUPLE;
 }
 
+static i64
+jclock(T2Type c)
+{
+        T2Universe *u = t2_global_universe();
+        u64         sym;
+        char const *name;
+        char const *home;
+
+        if (c == T2_TYPE_INVALID || t2_type_kind(u, c) != T2_TYPE_NOMINAL) {
+                return -1;
+        }
+
+        sym  = t2_type_payload(u, c);
+        name = t2_nominal_name(u, sym);
+        home = t2_nominal_home(u, sym);
+
+        if (
+                (t2_symbol_opaque(sym) < 0)
+             || (name == NULL)
+             || (home == NULL)
+             || !s_eq(home, "time")
+        ) {
+                return -1;
+        }
+
+/* ========================================================================= */
+#define X(k, _) if (s_eq(name, #k)) { return k; }
+/* ------------------------------------------------------------------------- */
+        TY_CHRONO_CLOCKS
+/* ------------------------------------------------------------------------- */
+#undef X
+/* ========================================================================= */
+
+        return -1;
+}
+
 static void
 fill_nominal(Ty *ty, JNode *n, T2Type t)
 {
         int class = t2_symbol_class(t2_type_payload(t2_global_universe(), t));
 
         switch (class) {
-        case CLASS_INT:     n->kind = JN_INT;     break;
-        case CLASS_FLOAT:   n->kind = JN_FLOAT;   break;
-        case CLASS_STRING:  n->kind = JN_STRING;  break;
-        case CLASS_BOOL:    n->kind = JN_BOOL;    break;
+        case CLASS_INT:       n->kind = JN_INT;       break;
+        case CLASS_FLOAT:     n->kind = JN_FLOAT;     break;
+        case CLASS_STRING:    n->kind = JN_STRING;    break;
+        case CLASS_BOOL:      n->kind = JN_BOOL;      break;
+        case CLASS_DURATION:  n->kind = JN_DURATION;  break;
+        case CLASS_TIMEDELTA: n->kind = JN_DELTA;     break;
+
+        case CLASS_TIME:
+                n->z    = jclock(t2_type_child(t2_global_universe(), t, 0));
+                n->kind = JN_TIME;
+                break;
 
         case CLASS_ARRAY:
                 n->elem = child(ty, t, 0);
@@ -1604,6 +1651,13 @@ fill_union(Ty *ty, JNode *n, T2Type t)
                         xvP(u->num, i);
                         break;
 
+                case JN_TIME:
+                case JN_DURATION:
+                case JN_DELTA:
+                        u->tim = true;
+                        xvP(u->num, i);
+                        break;
+
                 case JN_STRING:
                         u->str = true;
                         break;
@@ -1743,6 +1797,9 @@ fill(Ty *ty, JNode *n)
         case JN_LSTR:
         case JN_LINT:
         case JN_LBOOL:
+        case JN_TIME:
+        case JN_DURATION:
+        case JN_DELTA:
                 n->flat = true;
                 break;
 
@@ -2290,11 +2347,169 @@ dunion_obj(JP *p, JSum *u, Value *out)
         speculate(p, u, cand, nc, vv(u->obj), out);
 }
 
+static bool
+jdigits(JP *p, i128 *ns, bool dot)
+{
+        char const *s   = p->s;
+        char const *e   = p->end;
+        bool        neg = (s < e && *s == '-');
+        char const *d   = s + neg;
+        i128        x   = 0;
+
+        if (d == e || (u8)(*d - '0') >= 10) {
+                return false;
+        }
+
+        if (*d == '0') {
+                d += 1;
+        } else {
+                while (d < e && (u8)(*d - '0') < 10) {
+                        if (
+                                __builtin_mul_overflow(x, 10, &x)
+                             || __builtin_add_overflow(x, *d - '0', &x)
+                        ) {
+                                return false;
+                        }
+                        d += 1;
+                }
+        }
+
+        if (d < e && NUMTAIL[(u8)*d] && !(dot && *d == '.')) {
+                return false;
+        }
+
+        p->s = d;
+        *ns  = neg ? -x : x;
+
+        return true;
+}
+
+static bool
+jstamp(char const *s, u32 n, i128 *ns)
+{
+        u32 const  need = PARSED_DAY | PARSED_HOUR | PARSED_OFFSET;
+        CivilParse cp   = {0};
+        char       err[128];
+
+        if (
+                !ChronoStrptime(s, n, NULL, 0, &cp, err, sizeof err)
+             || (cp.has & need) != need
+        ) {
+                return false;
+        }
+
+        i64 const sec = ChronoDays(cp.year, cp.month, cp.day) * 86400
+                      + cp.hour   * 3600
+                      + cp.minute * 60
+                      + cp.second
+                      - cp.offset;
+
+        *ns = (i128)sec * TY_S + cp.nsec;
+
+        return true;
+}
+
+static bool
+jepoch(JP *p, i128 *ns)
+{
+        char const *s = p->s;
+        char const *d;
+        i128        x;
+        i128        a;
+        i128        unit;
+        i128        f = 0;
+
+        if (!jdigits(p, &x, true)) {
+                return false;
+        }
+
+        a    = (x < 0) ? -x : x;
+        unit = (a < (i128)100000000000)       ? TY_S
+             : (a < (i128)100000000000000)    ? TY_MS
+             : (a < (i128)100000000000000000) ? TY_US
+             :                                  1;
+
+        if (p->s < p->end && *p->s == '.') {
+                d = p->s + 1;
+                if (d == p->end || (u8)(*d - '0') >= 10) {
+                        p->s = s;
+                        return false;
+                }
+                for (i128 step = unit; d < p->end && (u8)(*d - '0') < 10; ++d) {
+                        step /= 10;
+                        f    += step * (*d - '0');
+                }
+                if (d < p->end && NUMTAIL[(u8)*d]) {
+                        p->s = s;
+                        return false;
+                }
+                p->s = d;
+        }
+
+        *ns = (*s == '-') ? x * unit - f
+            :               x * unit + f;
+
+        return true;
+}
+
+static bool
+jtime(JP *p, JNode *n, Value *out)
+{
+        char const *start = p->s;
+        bool const  wall  = (n->kind == JN_TIME) && IsWallClock(n->z);
+        char const *k;
+        i128        ns;
+        bool        ok;
+        u32         kn;
+
+        if (peek(p) == '"') {
+                k  = dspan(p, &kn);
+                ok = (n->kind == JN_TIME) ? (wall && jstamp(k, kn, &ns))
+                   :                        (ChronoParse(k, kn, n->kind == JN_DELTA, &ns) == CHRONO_OK);
+        } else if (wall) {
+                ok = jepoch(p, &ns);
+        } else {
+                ok = jdigits(p, &ns, false);
+        }
+
+        if (
+                !ok
+             || (n->kind == JN_DURATION && ns  < 0)
+             || (n->kind == JN_TIME     && n->z < 0)
+        ) {
+                p->s = start;
+                return false;
+        }
+
+        *out = (n->kind == JN_TIME)     ? TIME(ns, n->z)
+             : (n->kind == JN_DURATION) ? DURATION(ns)
+             :                            TIMEDELTA(ns);
+
+        return true;
+}
+
+static bool
+dutime(JP *p, JSum *u, Value *out)
+{
+        for (u32 i = 0; i < u->n; ++i) {
+                JNode *a = u->alt[i];
+                if (
+                        (a->kind == JN_TIME || a->kind == JN_DURATION || a->kind == JN_DELTA)
+                     && jtime(p, a, out)
+                ) {
+                        return true;
+                }
+        }
+
+        return false;
+}
+
 static void
 dunion(JP *p, JSum *u, Value *out)
 {
         Ty *ty = p->ty;
         char const *start = p->s;
+        char const *end;
         u32 kn;
 
         switch (peek(p)) {
@@ -2311,6 +2526,9 @@ dunion(JP *p, JSum *u, Value *out)
                                 return;
                         }
                         p->s = start;
+                }
+                if (u->tim && dutime(p, u, out)) {
+                        return;
                 }
                 if (u->chk) {
                         dstr(p, out);
@@ -2385,11 +2603,22 @@ dunion(JP *p, JSum *u, Value *out)
                         FAIL;
                 }
                 number(p, out);
+                end = p->s;
                 for (u32 i = 0; i < vN(u->num); ++i) {
                         JNode *a = u->alt[v__(u->num, i)];
                         switch (a->kind) {
                         case JN_ANY:
                                 return;
+
+                        case JN_TIME:
+                        case JN_DURATION:
+                        case JN_DELTA:
+                                p->s = start;
+                                if (jtime(p, a, out)) {
+                                        return;
+                                }
+                                p->s = end;
+                                break;
 
                         case JN_INT:
                                 if (out->type == VALUE_INTEGER) {
@@ -2486,6 +2715,14 @@ dval(JP *p, JNode *n, Value *out)
         case JN_LBOOL:
                 jbool(p, out);
                 if (out->boolean != n->b) {
+                        Fail(p, start);
+                }
+                return;
+
+        case JN_TIME:
+        case JN_DURATION:
+        case JN_DELTA:
+                if (!jtime(p, n, out)) {
                         Fail(p, start);
                 }
                 return;
