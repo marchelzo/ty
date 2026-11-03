@@ -2009,7 +2009,8 @@ TY_BUILTIN(http_h2_head)
         H2S *st = h2s_find(h, sid);
 
         if (st == NULL || !st->head) {
-                Value r = (st != NULL && !st->closed && !st->refused && !h->dead) ? INTEGER(WANT_READ) : h2_failure(h, st);
+                bool ok = (st != NULL && !st->closed && !st->refused && !h->dead);
+                Value r =  ok ? INTEGER(WANT_READ) : h2_failure(h, st);
                 TyMutexUnlock(&h->mu);
                 return r;
         }
@@ -2056,9 +2057,10 @@ TY_BUILTIN(http_h2_take)
         usize n = (st == NULL) ? 0 : min(BufLen(&st->body), (usize)max(limit, 1));
 
         if (n == 0) {
-                Value r = (st != NULL && st->end)                              ? NIL
-                        : (st != NULL && !st->closed && !st->refused && !h->dead) ? INTEGER(WANT_READ)
-                        :                                                          h2_failure(h, st);
+                bool ok = (st != NULL && !st->closed && !st->refused && !h->dead);
+                Value r = (st != NULL && st->end) ? NIL
+                        : ok                      ? INTEGER(WANT_READ)
+                        :                           h2_failure(h, st);
                 TyMutexUnlock(&h->mu);
                 return r;
         }
@@ -2121,8 +2123,8 @@ TY_BUILTIN(http_h2_cancel)
                 *pp = st->next;
                 st->next = h->free;
                 h->free  = st;
-                BufShrink(&st->body, 1 << 16);
-                BufShrink(&st->up, 1 << 16);
+                BufShrink(&st->body, 1u << 16);
+                BufShrink(&st->up,   1u << 16);
         }
 
         TyMutexUnlock(&h->mu);
@@ -2142,12 +2144,7 @@ TY_BUILTIN(http_h2_state)
         bool ok    = !h->dead && !h->goaway;
         TyMutexUnlock(&h->mu);
 
-        Value t = vT(3);
-        t.items[0] = INTEGER(active);
-        t.items[1] = INTEGER(most);
-        t.items[2] = BOOLEAN(ok);
-
-        return t;
+        return TRIPLE(INTEGER(active), INTEGER(most), BOOLEAN(ok));
 }
 
 // _http.h2-error(h2: Ptr, sid: Int) -> (String, Bool)
@@ -2176,13 +2173,13 @@ TY_BUILTIN(http_h2_error)
 
         TyMutexUnlock(&h->mu);
 
-        GC_STOP();
-        Value t = vT(2);
-        t.items[0] = vSsz(buf);
-        t.items[1] = BOOLEAN(refused);
-        GC_RESUME();
+        Value msg = vSsz(buf);
 
-        return t;
+        GC_STOP();
+        Value pair = PAIR(msg, BOOLEAN(refused));
+        GC_RESUME();
+        
+        return pair;
 }
 
 // _http.h2-close(h2: Ptr) -> nil
@@ -2212,6 +2209,16 @@ TY_BUILTIN(http_h2_close)
         if (join) {
                 TyThreadJoin(h->th);
         }
+
+        TyMutexLock(&h->mu);
+
+        wire_free(&h->w);
+
+        if (h->w.lower != NULL) {
+                wire_free(h->w.lower);
+        }
+
+        TyMutexUnlock(&h->mu);
 
         LockTy();
 

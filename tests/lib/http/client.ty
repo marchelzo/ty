@@ -371,7 +371,7 @@ pub fn server-sent-events() {
     serve(routes, fn (srv) {
         let c = Client(base-url: srv.url)
         let got = []
-        for ev in c.events('/events') {
+        for ev in c.events('/events', retry-delay: 10ms) {
             got.push((ev.event, ev.id, ev.json()['n']))
             if #got == 4 {
                 break
