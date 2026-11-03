@@ -314,10 +314,13 @@ pub use time::SleepableTime =
   | Time[time::CLOCK_PROCESS_CPUTIME_ID]
 #|]
 
-pub use time::Timeout = Duration | time::SleepableTime
+pub use time::WallTime   = Time[time::CLOCK_REALTIME]
+pub use time::SteadyTime = Time[time::CLOCK_MONOTONIC]
 
-pub const time::UNIX_EPOCH = time::time({year:   70, mon: 0, mday: 1}, utc=true)
-pub const time::NTFS_EPOCH = time::time({year: -299, mon: 0, mday: 1}, utc=true)
+pub use time::Timeout  = Duration | time::SleepableTime
+
+pub const time::UNIX_EPOCH: time::WallTime = time::time({year:   70, mon: 0, mday: 1}, utc=true)
+pub const time::NTFS_EPOCH: time::WallTime = time::time({year: -299, mon: 0, mday: 1}, utc=true)
 
 fn -(a: TimeDelta) -> TimeDelta;
 fn +(a: Duration, b: Duration) -> Duration;
@@ -443,7 +446,7 @@ class Object {
 
     __repr__() {
         if pretty {
-            pretty(self, oneline=true)
+            pretty(self, oneline=true, width=Int.MAX)
         } else {
             show(self)
         }

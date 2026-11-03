@@ -339,7 +339,7 @@ fn run-suite(opts: RunOptions, database: String) {
 
     let run-id = record-run(
         database, results, mode, opts.warmup, opts.rounds, opts.filter,
-        #all, time.since(started).secs, opts.note, build-tree
+        #all, time.since(started).seconds, opts.note, build-tree
     )
     save-results(RESULTS_FILE, results)
     print()

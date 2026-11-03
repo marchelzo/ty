@@ -8963,7 +8963,14 @@ TY_BUILTIN_RAW(time_format)
         Value x    = ARGx(0, VALUE_TIME, VALUE_DURATION, VALUE_TIMEDELTA);
         Value spec = (argc >= 2) ? ARGx(1, VALUE_STRING) : STRING_EMPTY;
 
-        return FormatOrThrow(ty, _name__, &x, &spec, NULL, ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), NULL));
+        return FormatOrThrow(
+                ty,
+                _name__,
+                &x,
+                &spec,
+                NULL,
+                ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), NULL)
+        );
 }
 
 // time.format-civil(spec: String, day: ?Int = nil, clock: ?Int = nil) -> String

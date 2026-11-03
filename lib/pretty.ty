@@ -38,7 +38,7 @@ let defaultColors = _load-colors() ?? {
 }
 
 fn trunc(str: String, n: Int) {
-    str[;n].comb(/\x1b[[^m]+$/)
+    fmt('%.*s', n, str)
 }
 
 pub class Printer {

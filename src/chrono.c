@@ -491,7 +491,7 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
         case 'u': n = Weekday(c->days);                               w = 1;     break;
         case 'w': n = Weekday(c->days) % 7;                           w = 1;     break;
         case 'U': n = (YearDay(c) + 6 - Weekday(c->days) % 7) / 7;               break;
-        case 'W': n = (YearDay(c) + 6 - (Weekday(c->days) + 6) % 7) / 7;        break;
+        case 'W': n = (YearDay(c) + 6 - (Weekday(c->days) + 6) % 7) / 7;         break;
         case 'H': n = c->hour;                                                   break;
         case 'k': n = c->hour;                                        pad = ' '; break;
         case 'I': n = (c->hour + 11) % 12 + 1;                                   break;
