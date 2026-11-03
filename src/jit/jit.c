@@ -1520,7 +1520,7 @@ jit_rt_getter(Ty *ty, ptrdiff_t idx, Value const *obj, Value const *fn)
         if (
                 (fn == NULL)
              || (fn->type != VALUE_FUNCTION)
-             || (param_count_of(fn) != 0)
+             || (arity_of(fn) != 0)
              || (rest_idx_of(fn) >= 0)
              || (kwargs_idx_of(fn) >= 0)
              || is_starred(fn)
@@ -2203,7 +2203,7 @@ static bool
 jit_linkable_function(Value const *fn, int argc)
 {
         return fn->type == VALUE_FUNCTION
-            && (argc == param_count_of(fn))
+            && (argc == arity_of(fn))
             && (rest_idx_of(fn) == -1)
             && (kwargs_idx_of(fn) == -1)
             && !is_starred(fn)

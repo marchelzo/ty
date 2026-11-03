@@ -1345,7 +1345,7 @@ code_size_of(Value const *f)
 }
 
 static inline i32
-param_count_of(Value const *f)
+arity_of(Value const *f)
 {
         return f->info[FUN_INFO_PARAM_COUNT];
 }

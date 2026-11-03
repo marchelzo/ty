@@ -1711,7 +1711,7 @@ inline static Value
 GetSelf(Ty *ty)
 {
         Value const *fun = ActiveFun(ty);
-        u32 np = param_count_of(fun);
+        u32 np = arity_of(fun);
 
         usize i = vvL(FRAMES)->fp + np;
         Value v = v__(STACK, i);
@@ -1806,7 +1806,7 @@ Value *
 vm_get_self(Ty *ty)
 {
         Value const *fun = ActiveFun(ty);
-        u32 np = param_count_of(fun);
+        u32 np = arity_of(fun);
 
         usize i = vvL(FRAMES)->fp + np;
         Value *v = v_(STACK, i);
@@ -2862,7 +2862,7 @@ call(Ty *ty, Value const *f, Value const *pSelf, int argc, Value const *pKwargs)
 
         if (
                 is_overload(f)
-             && (param_count_of(f) < argc)
+             && (arity_of(f) < argc)
              && (rest_idx_of(f) == -1)
         ) {
                 STACK.count -= argc;
@@ -11997,25 +11997,23 @@ vm_call1(Ty *ty, Value const *f, Value const *x)
 Value
 vm_eval_function(Ty *ty, Value const *f, ...)
 {
-        int argc;
-        va_list ap;
+        Value a;
+        Value b;
         Value r;
         Value const *v;
-        Value a, b;
+        va_list ap;
 
         CheckPendingSignals(ty);
 
-        va_start(ap, f);
-        argc = 0;
+        usize n0 = vN(STACK);
+        int argc = 0;
 
+        va_start(ap, f);
         while ((v = va_arg(ap, Value const *)) != NULL) {
                 push(*v);
                 argc += 1;
         }
-
         va_end(ap);
-
-        usize n = vN(STACK) - argc;
 
         switch (f->type) {
         case VALUE_FUNCTION:
@@ -12029,22 +12027,22 @@ vm_eval_function(Ty *ty, Value const *f, ...)
 
         case VALUE_BUILTIN_FUNCTION:
                 r = f->builtin_function(ty, argc, NULL);
-                STACK.count = n;
+                STACK.count = n0;
                 return r;
 
         case VALUE_JIT_FUNCTION:
                 r = jfun_call(ty, f, argc, NULL);
-                STACK.count = n;
+                STACK.count = n0;
                 return r;
 
         case VALUE_FOREIGN_FUNCTION:
                 r = cffi_fast_call(ty, f, argc, NULL);
-                STACK.count = n;
+                STACK.count = n0;
                 return r;
 
         case VALUE_BUILTIN_METHOD:
                 r = f->builtin_method(ty, f->this, argc, NULL);
-                STACK.count = n;
+                STACK.count = n0;
                 return r;
 
         case VALUE_OBJECT:

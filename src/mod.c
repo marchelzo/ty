@@ -330,7 +330,7 @@ ReadEnv(Ty *ty, char const *path)
                 return NIL;
         }
 
-        env = json_parse(ty, &src);
+        env = json_parse(ty, &src, NULL);
 
         TY_CATCH_END();
 

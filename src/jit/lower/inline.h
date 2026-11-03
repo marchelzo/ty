@@ -535,7 +535,7 @@ static bool
 binary_native(Value const *fn)
 {
         return (fn->type == VALUE_FUNCTION)
-            && (param_count_of(fn) == 2)
+            && (arity_of(fn) == 2)
             && (rest_idx_of(fn) == -1)
             && (kwargs_idx_of(fn) == -1)
             && !is_starred(fn)

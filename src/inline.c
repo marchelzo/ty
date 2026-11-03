@@ -79,7 +79,7 @@ ty_inline_analyze(Value const *callee, TyInlineKind kind, int argc, TyInlinePlan
         }
         if (argc < 0
             || argc > TY_INLINE_MAX_ARGS
-            || argc != param_count_of(callee)) {
+            || argc != arity_of(callee)) {
                 return false;
         }
         if (callee->info[FUN_INFO_CAPTURES] != 0) {

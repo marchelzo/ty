@@ -28,7 +28,7 @@ static bool
 enterable(Value const *fn, i32 argc)
 {
         return (fn->type == VALUE_FUNCTION)
-            && (argc <= param_count_of(fn))
+            && (argc <= arity_of(fn))
             && (rest_idx_of(fn) == -1)
             && (kwargs_idx_of(fn) == -1)
             && !is_starred(fn)
@@ -469,7 +469,7 @@ static void
 place_args(BcLir *c, LirReg args, Value const *callee, i32 argc, LirReg self)
 {
         i32 bound = callee->info[FUN_INFO_BOUND];
-        i32 np    = param_count_of(callee);
+        i32 np    = arity_of(callee);
 
         if (self != LIR_NONE) {
                 LirLabel placed = newlabel(c);

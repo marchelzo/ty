@@ -36,6 +36,20 @@ use Token = TokenData & {
     ?pp:     Bool
 }
 
+use JsonOpts = {
+    ?allow-nan?: ?Bool,
+    ?sort-keys?: ?Bool,
+    ?time-frac?: ?Bool,
+    ?time-unit:  ?Duration
+}
+
+use JsonEncodeOpts = JsonOpts
+
+use JsonParseOpts = JsonOpts & {
+    ?allow-comments?:        ?Bool,
+    ?allow-trailing-commas?: ?Bool
+}
+
 use Subscript[T, U] = { `[]`: T -> U };
 use SubscriptWrite[T, U] = { `[]=`: (T, U) -> U };
 use Countable = { `#`: () -> Int };

@@ -2491,51 +2491,83 @@ TY_BUILTIN_RAW(locale_setlocale)
         return (locale != NULL) ? vSsz(locale) : NIL;
 }
 
-// json.parse(json: String | Blob) -> _
-// json.parse[T](schema: Type[T], json: String | Blob) -> T
+static JsonOpts const *
+JsonKwargs(Ty *ty, int argc, Value *kwargs, char const *_name__, JsonOpts *o)
+{
+        if (kwargs == NULL) {
+                return NULL;
+        }
+
+        Value nan  = KWARG("allow-nan?",             BOOLEAN,  _NIL);
+        Value sort = KWARG("sort-keys?",             BOOLEAN,  _NIL);
+        Value frac = KWARG("time-frac?",             BOOLEAN,  _NIL);
+        Value unit = KWARG("time-unit",              DURATION, _NIL);
+        Value cmt  = KWARG("allow-comments?",        BOOLEAN,  _NIL);
+        Value tail = KWARG("allow-trailing-commas?", BOOLEAN,  _NIL);
+
+        if (unit.type == VALUE_DURATION && unit.ns == 0) {
+                bP("time-unit must be non-zero");
+        }
+
+        *o = (JsonOpts) {
+                ._kwargs  = kwargs,
+                .unit     = (unit.type == VALUE_DURATION) ? unit.ns      : 0,
+                .frac     = (frac.type == VALUE_BOOLEAN)  ? frac.boolean : -1,
+                .nan      = (nan.type  != VALUE_BOOLEAN)  || nan.boolean,
+                .sort     = (sort.type == VALUE_BOOLEAN)  && sort.boolean,
+                .comments = (cmt.type  != VALUE_BOOLEAN)  || cmt.boolean,
+                .trailing = (tail.type != VALUE_BOOLEAN)  || tail.boolean
+        };
+
+        return o;
+}
+
+inline static Value
+JsonParse(Ty *ty, int argc, Value *kwargs, char const *_name__, bool records)
+{
+        JsonOpts o;
+        JsonOpts const *opts = JsonKwargs(ty, argc, kwargs, _name__, &o);
+
+        CHECK_ARGC(1, 2);
+
+        if (argc == 2) {
+                Value tv = ARGx(0, VALUE_TYPE, VALUE_CLASS);
+                Value jv = ARGx(1, VALUE_STRING, VALUE_BLOB);
+                T2Type schema = (tv.type == VALUE_CLASS)
+                              ? t2_object_type(ty, class_get(ty, tv.class))
+                              : as_type(&tv);
+                return json_parse_typed(ty, schema, &jv, opts);
+        }
+
+        Value jv = ARGx(0, VALUE_STRING, VALUE_BLOB);
+
+        return records ? json_parse_xD(ty, &jv, opts)
+             :           json_parse(ty, &jv, opts);
+}
+
+// json.parse(json: String | Blob, %opts: ...JsonParseOpts) -> _
+// json.parse[T](schema: Type[T], json: String | Blob, %opts: ...JsonParseOpts) -> T
 TY_BUILTIN_RAW(json_parse)
 {
-        ASSERT_ARGC_RANGE("json.parse()", 1, 2);
-
-        if (argc == 2) {
-                Value tv = ARGx(0, VALUE_TYPE, VALUE_CLASS);
-                Value jv = ARGx(1, VALUE_STRING, VALUE_BLOB);
-                T2Type schema = tv.type == VALUE_CLASS
-                              ? t2_object_type(ty, class_get(ty, tv.class))
-                              : as_type(&tv);
-                return json_parse_typed(ty, schema, &jv);
-        }
-
-        Value jv = ARGx(0, VALUE_STRING, VALUE_BLOB);
-
-        return json_parse(ty, &jv);
+        return JsonParse(ty, argc, kwargs, "json.parse()", false);
 }
 
-// json.parse!(json: String | Blob) -> _
-// json.parse![T](schema: Type[T], json: String | Blob) -> T
+// json.parse!(json: String | Blob, %opts: ...JsonParseOpts) -> _
+// json.parse![T](schema: Type[T], json: String | Blob, %opts: ...JsonParseOpts) -> T
 TY_BUILTIN_RAW(json_parse_xD)
 {
-        ASSERT_ARGC_RANGE("json.parse!()", 1, 2);
-
-        if (argc == 2) {
-                Value tv = ARGx(0, VALUE_TYPE, VALUE_CLASS);
-                Value jv = ARGx(1, VALUE_STRING, VALUE_BLOB);
-                T2Type schema = tv.type == VALUE_CLASS
-                              ? t2_object_type(ty, class_get(ty, tv.class))
-                              : as_type(&tv);
-                return json_parse_typed(ty, schema, &jv);
-        }
-
-        Value jv = ARGx(0, VALUE_STRING, VALUE_BLOB);
-
-        return json_parse_xD(ty, &jv);
+        return JsonParse(ty, argc, kwargs, "json.parse!()", true);
 }
 
-// json.encode(value: Any) -> String
+// json.encode(value: Any, %opts: ...JsonEncodeOpts) -> String
 TY_BUILTIN_RAW(json_encode)
 {
         ASSERT_ARGC("json.encode()", 1);
-        return json_encode(ty, &ARG(0));
+
+        JsonOpts o;
+        JsonOpts const *opts = JsonKwargs(ty, argc, kwargs, _name__, &o);
+
+        return json_encode(ty, &ARG(0), opts);
 }
 
 // sha512(data: String | Blob) -> String
@@ -10988,7 +11020,7 @@ TY_BUILTIN_RAW(ty_jit_image)
         free(json);
 
         vmP(&text);
-        Value image = json_parse(ty, &text);
+        Value image = json_parse(ty, &text, NULL);
         vmX();
 
         return image;

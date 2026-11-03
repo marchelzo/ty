@@ -1,0 +1,109 @@
+import json
+import math
+import time
+
+use Wall   = Time[time::CLOCK_REALTIME]
+use Floats = Array[Float]
+use Ints   = Array[Int]
+use Mixed  = Array[Int | {x: Int}]
+use Shapes = Array[{x: Int, a: Any} | {y: Int, a: Any}]
+
+fn rejects?(f) -> Bool {
+    try {
+        f()
+    } catch _: JSONError {
+        return true
+    }
+    false
+}
+
+pub fn non-finite-floats() {
+    let xs = [math.nan, math.inf, -math.inf, 1.5]
+    assert(json.encode(xs) == '[NaN,Infinity,-Infinity,1.5]')
+    assert(json.encode(xs, allow-nan?=false) == nil)
+
+    let [nan, inf, ninf] = json.parse('[NaN, Infinity, -Infinity]')
+    assert(nan != nan && inf == math.inf && ninf == -math.inf)
+    assert(json.parse(Floats, '[-Infinity]') == [-math.inf])
+
+    assert(rejects?(-> json.parse('NaN', allow-nan?=false)))
+    assert(rejects?(-> json.parse('-NaN')))
+    assert(rejects?(-> json.parse('Infinityx')))
+    assert(rejects?(-> json.parse(Int, 'Infinity')))
+}
+
+pub fn sorted-keys() {
+    let d = %{'b': 1, 'a': %{'z': 1, 'y': 2}, 'ab': 3}
+    assert(json.encode(d, sort-keys?=true) == '{"a":{"y":2,"z":1},"ab":3,"b":1}')
+    let r = {c: 1, a: 2, b: 3}
+    assert(json.encode(r, sort-keys?=true) == '{"a":2,"b":3,"c":1}')
+
+    let parsed = json.parse('{"b": 1, "c": 2, "a": 3}', sort-keys?=true)
+    assert(parsed.keys() == ['a', 'b', 'c'])
+
+    let rec = json.parse!('{"b": 1, "c": 2, "a": 3}', sort-keys?=true)
+    assert(json.encode(rec) == '{"a":3,"b":1,"c":2}')
+}
+
+pub fn time-units() {
+    assert(json.encode(1500ms) == '1500000000')
+    assert(json.encode(1500ms, time-unit=1s) == '1')
+    assert(json.encode(1500ms, time-unit=1s, time-frac?=true) == '1.5')
+    assert(json.encode(-250ms, time-unit=1s, time-frac?=true) == '-0.25')
+    assert(json.encode(90s, time-unit=1m, time-frac?=true) == '1.5')
+    assert(json.encode(2s, time-unit=1s, time-frac?=true) == '2')
+
+    assert(json.parse(Duration, '3', time-unit=1s) == 3s)
+    assert(json.parse(Duration, '1.5', time-unit=1s, time-frac?=true) == 1.5s)
+    assert(rejects?(-> json.parse(Duration, '1.5', time-unit=1s)))
+
+    assert(json.parse(Wall, '1700000000', time-unit=1ms) == time::UNIX_EPOCH + 1700000000ms)
+    assert(json.parse(Wall, '1700000000') == time::UNIX_EPOCH + 1700000000s)
+    assert(json.parse(Wall, '0.5') == time::UNIX_EPOCH + 500ms)
+    assert(rejects?(-> json.parse(Wall, '0.5', time-frac?=false)))
+
+    let now = time.now(time::CLOCK_REALTIME)
+    let text = json.encode(now, time-unit=1s, time-frac?=true)
+    assert(json.parse(Wall, text, time-unit=1s, time-frac?=true) == now)
+}
+
+pub fn comments() {
+    let text = '''
+        // leading
+        {
+            "a": [1, /* two */ 2, 3], // trailing
+            "b": true /* after keyword */,
+            "c": null// tight
+        }
+        /* done */
+    '''
+    assert(json.parse(text) == %{'a': [1, 2, 3], 'b': true, 'c': nil})
+    assert(json.parse(Ints, '[1 /* ] */, 2]') == [1, 2])
+    assert(json.parse(Mixed, '[{"x": /* { */ 1}]') == [{x: 1}])
+
+    let shapes = json.parse(Shapes, '[{"a": [/* ] { */ "}"], "y": 2}]')
+    assert(shapes == [{a: ['}'], y: 2}])
+
+    assert(rejects?(-> json.parse(text, allow-comments?=false)))
+    assert(rejects?(-> json.parse('[1 /* open')))
+    assert(rejects?(-> json.parse('[1 / 2]')))
+}
+
+pub fn trailing-commas() {
+    assert(rejects?(-> json.parse('[1, 2,]', allow-trailing-commas?=false)))
+    assert(rejects?(-> json.parse('{"a": 1,}', allow-trailing-commas?=false)))
+    assert(rejects?(-> json.parse('[,]')))
+    assert(rejects?(-> json.parse('[1,,]')))
+    assert(json.parse('[1, 2,]') == [1, 2])
+    assert(json.parse('{"a": [1,], }') == %{'a': [1]})
+    assert(json.parse(Ints, '[1, 2 ,\n]') == [1, 2])
+}
+
+pub fn nested-encode-in-json-method() {
+    class Inner {
+        x: Int
+        __json__() { json.encode(%{'z': self.x, 'y': 0}, sort-keys?=true) }
+    }
+    let v = %{'b': Inner(1), 'a': [Inner(2)]}
+    assert(json.encode(v, sort-keys?=true) == '{"a":[{"y":0,"z":2}],"b":{"y":0,"z":1}}')
+}

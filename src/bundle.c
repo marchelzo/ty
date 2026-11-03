@@ -463,7 +463,7 @@ relocated_env(Ty *ty, char const *project, List const *app, byte_vector *out)
                 return false;
         }
 
-        env = json_parse(ty, &src);
+        env = json_parse(ty, &src, NULL);
 
         TY_CATCH_END();
 

@@ -238,7 +238,7 @@ known_getter(
 
         Value const *getter = v_(class->getters.values, off & OFF_MASK);
 
-        if (!roomy(getter, 0) || param_count_of(getter) != 0) {
+        if (!roomy(getter, 0) || arity_of(getter) != 0) {
                 return false;
         }
 

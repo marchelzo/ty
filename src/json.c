@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <math.h>
 #include <utf8proc.h>
 
 #if defined(__SSE2__)
@@ -23,15 +24,31 @@
 #include "vm.h"
 #include "ty.h"
 #include "types2.h"
+#include "json.h"
 
 typedef byte_vector str;
 
+typedef struct {
+        char const *s;
+        u32         n;
+        Value       v;
+} JMember;
+
+static JsonOpts const JsonDefaults = {
+        .frac     = -1,
+        .nan      = true,
+        .comments = true,
+        .trailing = true
+};
+
 static _Thread_local vec(void const *) Visiting;
+static _Thread_local vec(JMember)      Members;
+static _Thread_local u32               VisitFrom;
 
 inline static bool
 visiting(void const *p)
 {
-        for (int i = 0; i < Visiting.count; ++i) {
+        for (u32 i = VisitFrom; i < vN(Visiting); ++i) {
                 if (Visiting.items[i] == p) {
                         return true;
                 }
@@ -51,8 +68,146 @@ try_visit(void const *p)
         }
 }
 
+static void
+estr(str *out, char const *s, usize n)
+{
+        u8 const *u = (u8 const *)s;
+        i32 cp;
+        int k;
+
+        xvP(*out, '"');
+
+        for (usize i = 0; i < n; ++i) {
+                switch (u[i]) {
+                case '\t': xvPn(*out, "\\t",  2); continue;
+                case '\n': xvPn(*out, "\\n",  2); continue;
+                case '\\': xvPn(*out, "\\\\", 2); continue;
+                case '"':  xvPn(*out, "\\\"", 2); continue;
+                }
+
+                if (u[i] < 128) {
+                        if (iscntrl(u[i])) {
+                                dump(out, "\\u%04x", u[i]);
+                        } else {
+                                xvP(*out, u[i]);
+                        }
+                        continue;
+                }
+
+                k = utf8proc_iterate(u + i, n - i, &cp);
+
+                if (k <= 0) {
+                        xvPn(*out, "\\ufffd", 6);
+                        continue;
+                }
+
+                if (cp <= 0xFFFF) {
+                        dump(out, "\\u%04x", cp);
+                } else {
+                        cp -= 0x10000;
+                        dump(out, "\\u%04x\\u%04x", 0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
+                }
+
+                i += k - 1;
+        }
+
+        xvP(*out, '"');
+}
+
+static void
+etime(str *out, i128 ns, JsonOpts const *o)
+{
+        i128 const u = (o->unit > 0) ? o->unit : 1;
+        i128 const q = ns / u;
+        i128       r = ns % u;
+        char       digits[41];
+
+        if (o->frac == 1 && q == 0 && r < 0) {
+                xvP(*out, '-');
+        }
+
+        dump(out, "%s", ChronoDigits(digits, q));
+
+        if (o->frac != 1 || r == 0) {
+                return;
+        }
+
+        r = (r < 0) ? -r : r;
+
+        xvP(*out, '.');
+
+        for (int i = 0; r != 0 && i < 18; ++i) {
+                r *= 10;
+                xvP(*out, '0' + (char)(r / u));
+                r %= u;
+        }
+}
+
+inline static char const *
+mtext(JMember const *m, char b[static 16], u32 *n)
+{
+        if (m->s != NULL) {
+                *n = m->n;
+                return m->s;
+        }
+
+        *n = ty_snprintf(b, 16, "%"PRIu32, m->n);
+
+        return b;
+}
+
+static int
+mcmp(void const *a, void const *b)
+{
+        char ba[16];
+        char bb[16];
+        u32  na;
+        u32  nb;
+        char const *sa = mtext(a, ba, &na);
+        char const *sb = mtext(b, bb, &nb);
+        int c = memcmp(sa, sb, min(na, nb));
+
+        return (c != 0) ? c : (int)(na > nb) - (int)(na < nb);
+}
+
 static bool
-encode(Ty *ty, Value const *v, str *out)
+encode(Ty *ty, Value const *v, str *out, JsonOpts const *o);
+
+static bool
+members(Ty *ty, u32 base, str *out, JsonOpts const *o)
+{
+        u32 const n = vN(Members);
+        char b[16];
+        u32 kn;
+
+        if (o->sort) {
+                qsort(vv(Members) + base, n - base, sizeof (JMember), mcmp);
+        }
+
+        xvP(*out, '{');
+
+        for (u32 i = base; i < n; ++i) {
+                JMember m = v__(Members, i);
+                char const *k = mtext(&m, b, &kn);
+                if (i > base) {
+                        xvP(*out, ',');
+                }
+                estr(out, k, kn);
+                xvP(*out, ':');
+                if (!encode(ty, &m.v, out, o)) {
+                        return false;
+                }
+        }
+
+        xvP(*out, '}');
+
+        Members.count = base;
+
+        return true;
+}
+
+static bool
+encode(Ty *ty, Value const *v, str *out, JsonOpts const *o)
 {
         if (v->type & VALUE_TAGGED) {
                 Value val = *v;
@@ -65,7 +220,7 @@ encode(Ty *ty, Value const *v, str *out)
 
                 dump((void *)out, "{\"type\":\"%s\",\"value\":", tn);
 
-                if (!encode(ty, &val, out)) {
+                if (!encode(ty, &val, out, o)) {
                         return false;
                 }
 
@@ -74,9 +229,13 @@ encode(Ty *ty, Value const *v, str *out)
                 return true;
         }
 
-        bool first = true;
-        char digits[41];
+        u32 const base  = vN(Members);
+        bool      first = true;
+        Value    *vp;
 
+/* ========================================================================= */
+#define M(name, len, val) xvP(Members, ((JMember) { (name), (len), (val) }))
+/* ------------------------------------------------------------------------- */
         switch (v->type & ~VALUE_TAGGED) {
         case VALUE_NIL:
                 xvPn(*out, "null", 4);
@@ -87,55 +246,15 @@ encode(Ty *ty, Value const *v, str *out)
                 break;
 
         case VALUE_STRING:
-                xvP(*out, '"');
-                for (int i = 0; i < sN(*v); ++i) {
-                        int n;
-                        int32_t cp;
-                        switch (ss(*v)[i]) {
-                        case '\t':
-                                xvP(*out, '\\');
-                                xvP(*out, 't');
-                                break;
-                        case '\n':
-                                xvP(*out, '\\');
-                                xvP(*out, 'n');
-                                break;
-                        case '\\':
-                        case '"':
-                                xvP(*out, '\\');
-                        default:
-                                if ((ss(*v)[i]) > 127) {
-                                        n = utf8proc_iterate(&ss(*v)[i], sN(*v) - i, &cp);
-                                        if (n <= 0) {
-                                                xvPn(*out, "\\ufffd", 6);
-                                                n = 1;
-                                        } else {
-                                                if (cp <= 0xFFFF) {
-                                                        dump(out, "\\u%04x", cp);
-                                                } else {
-                                                        cp -= 0x10000;
-                                                        u16 hi = 0xD800 + (cp >> 10);
-                                                        u16 lo = 0xDC00 + (cp & 0x3FF);
-                                                        dump(out, "\\u%04x\\u%04x", hi, lo);
-                                                }
-                                        }
-                                        i += n - 1;
-                                } else if (iscntrl(ss(*v)[i])) {
-                                        dump(out, "\\u%04x", (u8)ss(*v)[i]);
-                                } else {
-                                        xvP(*out, ss(*v)[i]);
-                                }
-                                break;
-                        }
-                }
-                xvP(*out, '"');
+                estr(out, (char const *)ss(*v), sN(*v));
                 break;
 
         case VALUE_BOOLEAN:
-                if (v->boolean)
+                if (v->boolean) {
                         xvPn(*out, "true", 4);
-                else
+                } else {
                         xvPn(*out, "false", 5);
+                }
                 break;
 
         case VALUE_INTEGER:
@@ -146,23 +265,38 @@ encode(Ty *ty, Value const *v, str *out)
         case VALUE_TIME:
         case VALUE_DURATION:
         case VALUE_TIMEDELTA:
-                dump(out, "%s", ChronoDigits(digits, v->ns));
+                etime(out, v->ns, o);
                 break;
 
         case VALUE_REAL:
-                xvR(*out, out->count + 64);
-                out->count += dtoa(v->real, out->items + out->count, 64);
+                if (isfinite(v->real)) {
+                        xvR(*out, out->count + 64);
+                        out->count += dtoa(v->real, out->items + out->count, 64);
+                } else if (o->nan) {
+                        dump(
+                                out,
+                                "%s",
+                                isnan(v->real)  ? "NaN"
+                              : (v->real > 0.0) ? "Infinity"
+                              :                   "-Infinity"
+                        );
+                } else {
+                        return false;
+                }
                 break;
 
         case VALUE_ARRAY:
                 xvP(*out, '[');
-                if (!try_visit(v->array))
+                if (!try_visit(v->array)) {
                         return false;
+                }
                 for (int i = 0; i < v->array->count; ++i) {
-                        if (!encode(ty, &v->array->items[i], out))
-                                return false;
-                        if (i + 1 < v->array->count)
+                        if (i > 0) {
                                 xvP(*out, ',');
+                        }
+                        if (!encode(ty, &v->array->items[i], out, o)) {
+                                return false;
+                        }
                 }
                 vvX(Visiting);
                 xvP(*out, ']');
@@ -171,7 +305,7 @@ encode(Ty *ty, Value const *v, str *out)
         case VALUE_HEAP:
         {
                 Value view = HEAP_VIEW(v->heap);
-                return encode(ty, &view, out);
+                return encode(ty, &view, out, o);
         }
 
         case VALUE_SET:
@@ -183,7 +317,7 @@ encode(Ty *ty, Value const *v, str *out)
                         if (!first) {
                                 xvP(*out, ',');
                         }
-                        if (!encode(ty, x, out)) {
+                        if (!encode(ty, x, out, o)) {
                                 return false;
                         }
                         first = false;
@@ -193,130 +327,90 @@ encode(Ty *ty, Value const *v, str *out)
                 break;
 
         case VALUE_DICT:
-                xvP(*out, '{');
                 if (!try_visit(v->dict)) {
                         return false;
                 }
                 dfor(v->dict, {
-                        if (key->type != VALUE_STRING) {
-                                continue;
+                        if (key->type == VALUE_STRING) {
+                                M((char const *)ss(*key), sN(*key), *val);
                         }
-                        if (!first) {
-                                xvP(*out, ',');
-                        }
-                        if (!encode(ty, key, out)) {
-                                return false;
-                        }
-                        xvP(*out, ':');
-                        if (!encode(ty, val, out)) {
-                                return false;
-                        }
-                        first = false;
                 });
+                if (!members(ty, base, out, o)) {
+                        return false;
+                }
                 vvX(Visiting);
-                xvP(*out, '}');
                 break;
 
         case VALUE_OBJECT:
-        {
-                if (!try_visit(v->object))
+                if (!try_visit(v->object)) {
                         return false;
+                }
 
-                Value *vp = class_lookup_method_i(ty, v->class, NAMES.json);
+                vp = class_lookup_method_i(ty, v->class, NAMES.json);
 
                 if (vp != NULL) {
-                        Value method = METHOD(NAMES.json, vp, v);
-                        Value s = vm_eval_function(ty, &method, NULL);
-                        if (s.type == VALUE_STRING) {
-                                gP(&s);
-                                xvPn(*out, ss(s), sN(s));
-                                gX();
-                        } else {
-                                return encode(ty, &s, out);
-                        }
-                } else {
-                        xvP(*out, '{');
-                        for (int i = 0; i < v->object->nslot; ++i) {
-                                char const *name = M_NAME(v__(v->object->class->fields.ids, i));
-                                xvP(*out, '"');
-                                xvPn(*out, name, strlen(name));
-                                xvP(*out, '"');
-                                xvP(*out, ':');
-                                if (!encode(ty, &v->object->slots[i], out)) {
-                                        return false;
-                                }
-                                xvP(*out, ',');
-                        }
-                        if (v->object->dynamic != NULL) {
-                                for (int i = 0; i < vN(v->object->dynamic->ids); ++i) {
-                                        char const *name = M_NAME(v__(v->object->dynamic->ids, i));
-                                        xvP(*out, '"');
-                                        xvPn(*out, name, strlen(name));
-                                        xvP(*out, '"');
-                                        xvP(*out, ':');
-                                        if (!encode(ty, v_(v->object->dynamic->values, i), out)) {
-                                                return false;
-                                        }
-                                        xvP(*out, ',');
-                                }
-                        }
+                        Value method  = METHOD(NAMES.json, vp, v);
+                        Value options = (o->_kwargs != NULL) ? *o->_kwargs : NIL;
+                        Value s = vm_eval_function(ty, &method, &options, NULL);
                         vvX(Visiting);
-                        if (*vvL(*out) == ',') {
-                                *vvL(*out) = '}';
-                        } else {
-                                xvP(*out, '}');
+                        if (s.type != VALUE_STRING) {
+                                return encode(ty, &s, out, o);
+                        }
+                        xvPn(*out, ss(s), sN(s));
+                        break;
+                }
+
+                for (int i = 0; i < v->object->nslot; ++i) {
+                        char const *name = M_NAME(v__(v->object->class->fields.ids, i));
+                        M(name, strlen(name), v->object->slots[i]);
+                }
+
+                if (v->object->dynamic != NULL) {
+                        for (int i = 0; i < vN(v->object->dynamic->ids); ++i) {
+                                char const *name = M_NAME(v__(v->object->dynamic->ids, i));
+                                M(name, strlen(name), *v_(v->object->dynamic->values, i));
                         }
                 }
+
+                if (!members(ty, base, out, o)) {
+                        return false;
+                }
+
+                vvX(Visiting);
                 break;
-        }
 
         case VALUE_TUPLE:
-                xvP(*out, '{');
                 if (!try_visit(v->items)) {
                         return false;
                 }
                 for (int i = 0; i < v->count; ++i) {
-                        xvP(*out, '"');
                         if (v->ids != NULL && v->ids[i] != -1) {
                                 char const *name = M_NAME(v->ids[i]);
-                                xvPn(*out, name, strlen(name));
+                                M(name, strlen(name), v->items[i]);
                         } else {
-                                char b[32];
-                                ty_snprintf(b, sizeof b - 1, "%d", i);
-                                xvPn(*out, b, strlen(b));
+                                M(NULL, i, v->items[i]);
                         }
-                        xvP(*out, '"');
-                        xvP(*out, ':');
-                        if (!encode(ty, &v->items[i], out)) {
-                                return false;
-                        }
-                        xvP(*out, ',');
+                }
+                if (!members(ty, base, out, o)) {
+                        return false;
                 }
                 vvX(Visiting);
-                if (*vvL(*out) == ',') {
-                        *vvL(*out) = '}';
-                } else {
-                        xvP(*out, '}');
-                }
                 break;
 
         case VALUE_BLOB:
                 xvP(*out, '"');
                 for (int i = 0; i < v->blob->count; ++i) {
-                        char b[3];
-                        ty_snprintf(b, sizeof b, "%.2X", (unsigned)v->blob->items[i]);
-                        xvP(*out, '\\');
-                        xvP(*out, 'x');
-                        xvP(*out, b[0]);
-                        xvP(*out, b[1]);
+                        dump(out, "\\x%.2X", (unsigned)v->blob->items[i]);
                 }
                 xvP(*out, '"');
                 break;
 
         default:
                 return false;
-
         }
+/* ------------------------------------------------------------------------- */
+#undef M
+/* ========================================================================= */
 
         return true;
 }
@@ -432,6 +526,7 @@ typedef struct {
         jmp_buf     *jb;
         bool         view;
         bool         xd;
+        JsonOpts     o;
 } JP;
 
 typedef struct {
@@ -510,7 +605,8 @@ static u8 const SKIPSTOP[256] = {
         ['}']  = 1,
         ['"']  = 1,
         ['[']  = 1,
-        ['{']  = 1
+        ['{']  = 1,
+        ['/']  = 1
 };
 
 static u8 const xtable[256] = {
@@ -543,11 +639,45 @@ peek(JP const *p)
         return (p->s < p->end) ? *p->s : '\0';
 }
 
+static void
+comment(JP *p)
+{
+        char const *e;
+
+        while (p->end - p->s >= 2 && p->s[0] == '/') {
+                switch (p->s[1]) {
+                case '/':
+                        e = memchr(p->s + 2, '\n', p->end - p->s - 2);
+                        p->s = (e != NULL) ? e + 1 : p->end;
+                        break;
+
+                case '*':
+                        e = memmem(p->s + 2, p->end - p->s - 2, "*/", 2);
+                        if (e == NULL) {
+                                FAIL;
+                        }
+                        p->s = e + 2;
+                        break;
+
+                default:
+                        return;
+                }
+
+                while (p->s < p->end && JSPACE[(u8)*p->s]) {
+                        p->s += 1;
+                }
+        }
+}
+
 inline static void
 space(JP *p)
 {
         while (p->s < p->end && JSPACE[(u8)*p->s]) {
                 p->s += 1;
+        }
+
+        if (UNLIKELY(p->o.comments) && p->s < p->end && *p->s == '/') {
+                comment(p);
         }
 }
 
@@ -801,6 +931,7 @@ keyword(JP *p, char const *kw, usize n)
              && (*after != ',')
              && (*after != ']')
              && (*after != '}')
+             && (*after != '/' || !p->o.comments)
         ) {
                 Fail(p, after);
         }
@@ -833,10 +964,36 @@ static double const POW10[] = {
         1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
 };
 
+static bool
+nonfinite(JP *p, Value *out)
+{
+        bool const   neg = (peek(p) == '-');
+        char const  *s   = p->s + neg;
+        usize const  n   = p->end - s;
+        double const x   = (n >= 8 && memcmp(s, "Infinity", 8) == 0) ? INFINITY
+                         : (n >= 3 && memcmp(s, "NaN",      3) == 0) ? NAN
+                         :                                             0.0;
+
+        if (x == 0.0 || (neg && isnan(x))) {
+                return false;
+        }
+
+        p->s = s;
+        keyword(p, isnan(x) ? "NaN" : "Infinity", isnan(x) ? 3 : 8);
+        *out = REAL(neg ? -x : x);
+
+        return true;
+}
+
 static void
 SlowNumber(JP *p, Value *out)
 {
         JsonNumber num;
+
+        if (p->o.nan && nonfinite(p, out)) {
+                return;
+        }
+
         char const *end = ty_json_number(p->s, p->end, &num);
 
         if (end == NULL) {
@@ -1087,7 +1244,13 @@ jmore(JP *p, char close)
         if (c == ',') {
                 p->s += 1;
                 space(p);
-                return peek(p) != close;
+                if (peek(p) != close) {
+                        return true;
+                }
+                if (!p->o.trailing) {
+                        FAIL;
+                }
+                return false;
         }
 
         if (c != close) {
@@ -1169,6 +1332,17 @@ skip(JP *p)
                 case '"':
                         skipstr(p);
                         continue;
+
+                case '/':
+                        if (
+                                p->o.comments
+                             && (p->end - p->s >= 2)
+                             && (p->s[1] == '/' || p->s[1] == '*')
+                        ) {
+                                comment(p);
+                                continue;
+                        }
+                        break;
 
                 case '{':
                 case '[':
@@ -1892,6 +2066,75 @@ dslot(JP *p, JNode *n)
         }
 }
 
+inline static char const *
+pkey(Value const *k, u32 *n)
+{
+        char const *s = (k->type == VALUE_INTEGER) ? M_NAME(k->z) : (char const *)ss(*k);
+
+        *n = (k->type == VALUE_INTEGER) ? strlen(s) : sN(*k);
+
+        return s;
+}
+
+static int
+pcmp(void const *a, void const *b)
+{
+        u32 na;
+        u32 nb;
+        char const *sa = pkey(a, &na);
+        char const *sb = pkey(b, &nb);
+        int c = memcmp(sa, sb, min(na, nb));
+
+        return (c  != 0)  ? c
+             : (na != nb) ? (int)(na > nb) - (int)(na < nb)
+             :              (int)(a > b)   - (int)(a < b);
+}
+
+static Value
+dpairs(JP *p, u32 base)
+{
+        Ty *ty = p->ty;
+        u32 count = (Stk.n - base) / 2;
+        Dict *d;
+
+        if (p->o.sort) {
+                qsort(Stk.v + base, count, 2 * sizeof (Value), pcmp);
+        }
+
+        d = dict_new_sized(ty, count);
+
+        for (u32 i = 0; i < count; ++i) {
+                dict_put_value(ty, d, Stk.v[base + 2 * i], Stk.v[base + 2 * i + 1]);
+        }
+
+        Stk.n = base;
+
+        return DICT(d);
+}
+
+static Value
+rpairs(JP *p, u32 base)
+{
+        Ty *ty = p->ty;
+        u32 count = (Stk.n - base) / 2;
+        Value record;
+
+        if (p->o.sort) {
+                qsort(Stk.v + base, count, 2 * sizeof (Value), pcmp);
+        }
+
+        record = value_record(ty, count);
+
+        for (u32 i = 0; i < count; ++i) {
+                record.ids[i]   = Stk.v[base + 2 * i].z;
+                record.items[i] = Stk.v[base + 2 * i + 1];
+        }
+
+        Stk.n = base;
+
+        return record;
+}
+
 static void
 darr(JP *p, JNode *elem, Value *out)
 {
@@ -1947,23 +2190,25 @@ dset(JP *p, JNode *elem, Value *out)
 static void
 ddict(JP *p, JNode *elem, Value *out)
 {
-        Ty *ty = p->ty;
-        Dict *d = dict_new(ty);
-        Value key;
-        Value val;
+        u32 base = Stk.n;
+
+        elem = force(p->ty, elem);
 
         if (jopen(p, '{', '}')) {
                 do {
-                        dstr(p, &key);
+                        if (UNLIKELY(Stk.n == Stk.cap)) {
+                                sgrow();
+                        }
+                        dstr(p, &Stk.v[Stk.n]);
+                        Stk.n += 1;
                         colon(p);
-                        dval(p, elem, &val);
-                        dict_put_value(ty, d, key, val);
+                        dslot(p, elem);
                 } while (jmore(p, '}'));
         }
 
         p->s += 1;
 
-        *out = DICT(d);
+        *out = dpairs(p, base);
 }
 
 static void
@@ -2060,7 +2305,6 @@ dlearn(JNode *n, i32 prev, i32 fi)
 static void
 drec(JP *p, JNode *n, Value *out)
 {
-        Ty *ty = p->ty;
         u32 base = Stk.n;
         u32 nf = n->obj.keys.count;
         u64 seen[(nf + 63) / 64 + 1];
@@ -2102,17 +2346,7 @@ drec(JP *p, JNode *n, Value *out)
                 }
         }
 
-        u32 count = (Stk.n - base) / 2;
-        Value record = value_record(ty, count);
-
-        for (u32 i = 0; i < count; ++i) {
-                record.ids[i]   = Stk.v[base + 2 * i].z;
-                record.items[i] = Stk.v[base + 2 * i + 1];
-        }
-
-        Stk.n = base;
-
-        *out = record;
+        *out = rpairs(p, base);
 }
 
 static void
@@ -2410,24 +2644,24 @@ jstamp(char const *s, u32 n, i128 *ns)
 }
 
 static bool
-jepoch(JP *p, i128 *ns)
+jepoch(JP *p, i128 *ns, i128 unit, bool frac)
 {
         char const *s = p->s;
         char const *d;
         i128        x;
         i128        a;
-        i128        unit;
         i128        f = 0;
 
-        if (!jdigits(p, &x, true)) {
+        if (!jdigits(p, &x, frac)) {
                 return false;
         }
 
         a    = (x < 0) ? -x : x;
-        unit = (a < (i128)100000000000)       ? TY_S
+        unit = (unit > 0)                     ? unit
+             : (a < (i128)100000000000)       ? TY_S
              : (a < (i128)100000000000000)    ? TY_MS
              : (a < (i128)100000000000000000) ? TY_US
-             :                                  1;
+             :                                  TY_NS;
 
         if (p->s < p->end && *p->s == '.') {
                 d = p->s + 1;
@@ -2446,8 +2680,13 @@ jepoch(JP *p, i128 *ns)
                 p->s = d;
         }
 
-        *ns = (*s == '-') ? x * unit - f
-            :               x * unit + f;
+        if (__builtin_mul_overflow(x, unit, &x)) {
+                p->s = s;
+                return false;
+        }
+
+        *ns = (*s == '-') ? x - f
+            :               x + f;
 
         return true;
 }
@@ -2457,6 +2696,9 @@ jtime(JP *p, JNode *n, Value *out)
 {
         char const *start = p->s;
         bool const  wall  = (n->kind == JN_TIME) && IsWallClock(n->z);
+        i128 const  unit  = (p->o.unit > 0) ? p->o.unit
+                          : wall            ? 0
+                          :                   TY_NS;
         char const *k;
         i128        ns;
         bool        ok;
@@ -2466,10 +2708,8 @@ jtime(JP *p, JNode *n, Value *out)
                 k  = dspan(p, &kn);
                 ok = (n->kind == JN_TIME) ? (wall && jstamp(k, kn, &ns))
                    :                        (ChronoParse(k, kn, n->kind == JN_DELTA, &ns) == CHRONO_OK);
-        } else if (wall) {
-                ok = jepoch(p, &ns);
         } else {
-                ok = jdigits(p, &ns, false);
+                ok = jepoch(p, &ns, unit, (p->o.frac < 0) ? wall : p->o.frac);
         }
 
         if (
@@ -2769,7 +3009,6 @@ dval(JP *p, JNode *n, Value *out)
 static void
 dobj_dict(JP *p, Value *out)
 {
-        Ty *ty = p->ty;
         u32 base = Stk.n;
 
         if (jopen(p, '{', '}')) {
@@ -2786,22 +3025,12 @@ dobj_dict(JP *p, Value *out)
 
         p->s += 1;
 
-        u32 count = (Stk.n - base) / 2;
-        Dict *d = dict_new_sized(ty, count);
-
-        for (u32 i = 0; i < count; ++i) {
-                dict_put_value(ty, d, Stk.v[base + 2 * i], Stk.v[base + 2 * i + 1]);
-        }
-
-        Stk.n = base;
-
-        *out = DICT(d);
+        *out = dpairs(p, base);
 }
 
 static void
 dobj_xd(JP *p, Value *out)
 {
-        Ty *ty = p->ty;
         u32 base = Stk.n;
         i32 prev = -1;
         u32 kn;
@@ -2839,17 +3068,7 @@ dobj_xd(JP *p, Value *out)
 
         p->s += 1;
 
-        u32 count = (Stk.n - base) / 2;
-        Value record = value_record(ty, count);
-
-        for (u32 i = 0; i < count; ++i) {
-                record.ids[i]   = Stk.v[base + 2 * i].z;
-                record.items[i] = Stk.v[base + 2 * i + 1];
-        }
-
-        Stk.n = base;
-
-        *out = record;
+        *out = rpairs(p, base);
 }
 
 static void
@@ -2885,6 +3104,7 @@ dany(JP *p, Value *out)
 
         case '-': case '0': case '1': case '2': case '3': case '4':
         case '5': case '6': case '7': case '8': case '9':
+        case 'N': case 'I':
                 number(p, out);
                 return;
 
@@ -2922,7 +3142,7 @@ ThrowTyped(Ty *ty, Value const *input, usize offset, char const *fmt, T2Type t0)
 }
 
 static Value
-parse(Ty *ty, Value const *input, T2Type t0, bool records)
+parse(Ty *ty, Value const *input, T2Type t0, bool records, JsonOpts const *opts)
 {
         JP p = {0};
         jmp_buf jb;
@@ -2949,6 +3169,7 @@ parse(Ty *ty, Value const *input, T2Type t0, bool records)
         p.input    = input;
         p.xd       = records;
         p.jb       = &jb;
+        p.o        = (opts != NULL) ? *opts : JsonDefaults;
 
         Furthest = p.start;
         Memo.n   = 0;
@@ -2996,51 +3217,64 @@ parse(Ty *ty, Value const *input, T2Type t0, bool records)
 }
 
 Value
-json_parse(Ty *ty, Value const *input)
+json_parse(Ty *ty, Value const *input, JsonOpts const *opts)
 {
-        return parse(ty, input, T2_TYPE_INVALID, false);
+        return parse(ty, input, T2_TYPE_INVALID, false, opts);
 }
 
 Value
-json_parse_xD(Ty *ty, Value const *input)
+json_parse_xD(Ty *ty, Value const *input, JsonOpts const *opts)
 {
-        return parse(ty, input, T2_TYPE_INVALID, true);
+        return parse(ty, input, T2_TYPE_INVALID, true, opts);
 }
 
 Value
-json_parse_typed(Ty *ty, T2Type t0, Value const *input)
+json_parse_typed(Ty *ty, T2Type t0, Value const *input, JsonOpts const *opts)
 {
-        return parse(ty, input, t0, true);
+        return parse(ty, input, t0, true, opts);
 }
 
-Value
-json_encode(Ty *ty, Value const *v)
+static bool
+run(Ty *ty, Value const *v, str *out, JsonOpts const *opts)
 {
-        str buf = {0};
-        Value r = NIL;
+        u32 const from     = VisitFrom;
+        u32 const visiting = vN(Visiting);
+        u32 const members  = vN(Members);
+        usize const start  = vN(*out);
+        bool ok;
 
-        v0(Visiting);
+        VisitFrom = visiting;
 
-        if (encode(ty, v, &buf)) {
-                r = vSs(vv(buf), vN(buf));
-                xvF(buf);
+        ok = encode(ty, v, out, (opts != NULL) ? opts : &JsonDefaults);
+
+        Visiting.count = visiting;
+        Members.count  = members;
+        VisitFrom      = from;
+
+        if (!ok) {
+                out->count = start;
         }
+
+        return ok;
+}
+
+Value
+json_encode(Ty *ty, Value const *v, JsonOpts const *opts)
+{
+        str   buf = {0};
+        Value r   = NIL;
+
+        if (run(ty, v, &buf, opts)) {
+                r = vSs(vv(buf), vN(buf));
+        }
+
+        xvF(buf);
 
         return r;
 }
 
-
 bool
-json_dump(Ty *ty, Value const  *v, byte_vector *out)
+json_dump(Ty *ty, Value const *v, byte_vector *out)
 {
-        Visiting.count = 0;
-
-        usize start = vN(*out);
-
-        if (!encode(ty, v, out)) {
-                out->count = start;
-                return false;
-        }
-
-        return true;
+        return run(ty, v, out, NULL);
 }
