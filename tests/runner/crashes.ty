@@ -1,0 +1,48 @@
+import os
+import sh (run as shell, Killed)
+import ty
+import ty.test (Test)
+import ty.test.events as events (Event)
+import super.support.process (ROOT)
+import super.support.runner (FIX, drive, end-of)
+
+fn report-of(e: Event) -> String {
+    events.get-str(e, 'crash_report') ?? ''
+}
+
+pub fn crash-report-is-attached-to-the-crashing-test(t: Test) {
+    let r = drive(t, ["{FIX}/crash.ty", "{FIX}/skip_file.ty"])
+    let e = end-of(r, 'segv')
+    let report = report-of(e)
+
+    assert(e['outcome'] == 'crash' && e['signal'] == 'SIGSEGV')
+    assert(report.starts?('ty: fatal signal SIGSEGV (sent by kill())'), report)
+    assert('native backtrace:' in report && 'Ty stack:' in report)
+    assert('crash.ty' in report && 'os.kill(os.getpid(), os.SIGSEGV)' in report)
+    assert('about to crash' in (events.get-str(e, 'output') ?? ''))
+    assert(!('fatal signal' in (events.get-str(e, 'stderr_tail') ?? '')))
+    assert(end-of(r, 'before')['outcome'] == 'pass')
+    assert(end-of(r, 'after')['outcome'] == 'pass')
+}
+
+pub fn crash-report-is-rendered(t: Test) {
+    let r = drive(t, ["{FIX}/crash.ty", "{FIX}/skip_file.ty"])
+    assert('crash report:' in r.stdout && '    ty: fatal signal SIGSEGV' in r.stdout, r.stdout)
+}
+
+pub fn in-process-crashes-report-on-the-real-stderr() {
+    let result = shell(
+        [ty.executable, '--color=never', '--test', "{FIX}/crash.ty"],
+        env=%{'NO_COLOR': ''},
+        chdir=str(ROOT),
+        timeout=30s
+    )
+    let signal = match result.fate {
+        Killed(sig) => sig,
+        _           => nil
+    }
+
+    assert(signal == os.SIGSEGV, result.fate)
+    assert('ty: fatal signal SIGSEGV' in result.stderr, result.stderr)
+    assert('Ty stack:' in result.stderr && 'segv' in result.stderr)
+}

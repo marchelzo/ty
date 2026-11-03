@@ -326,6 +326,9 @@ TyReloadModule(Ty *ty, char const *module);
 char *
 FormatTrace(Ty *ty, ThrowCtx const *ctx, byte_vector *out);
 
+char *
+CrashTrace(Ty *ty);
+
 void
 CaptureContext(Ty *ty, ThrowCtx *ctx);
 

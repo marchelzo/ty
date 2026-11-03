@@ -31,6 +31,24 @@ pub fn tail-str(buf: Blob, limit: Int = TAIL_LIMIT) -> String {
     buf.str!(#buf - n, n)
 }
 
+pub const CRASH_MARK = '\nty: fatal signal '
+
+/// Splits the runtime's fatal-signal report off the end of a worker's
+/// stderr: (stderr before the report, the report).
+pub fn split-crash(buf: Blob) -> (String, String | nil) {
+    let text = buf.str(lossy: true)
+    match text.searchr(CRASH_MARK) {
+        nil => (text[max(0, #text - SNIPPET_LIMIT);], nil),
+        i   => (text[max(0, i - SNIPPET_LIMIT);i], text[i;].strip())
+    }
+}
+
+fn attach-stderr(ev: Event, buf: Blob) {
+    let (before, report) = split-crash(buf)
+    ev['stderr_tail']  = before
+    ev['crash_report'] = report
+}
+
 pub fn read-from(file: String, offset: Int) -> String {
     let fd = os.open(file, os.O_RDONLY)
     if fd < 0 {
@@ -684,7 +702,7 @@ pub class Sched {
             let why = (w.kill-reason == 'timeout-between')
                     ? "worker stalled for {load-limit(job)} between tests"
                     : "worker {w.proc.describe()} between tests"
-            not-run(w, why)
+            not-run(w, why, w.proc.signal != nil)
         }
         file-done(w, st)
     }
@@ -709,10 +727,13 @@ pub class Sched {
         os.close(fd)
     }
 
-    not-run(w: Live, why: String) {
-        for w.job.remaining() {
-            w.job.finished[it] = true
-            let ev = events.test-end(it, 'error', reason: "not run ({why})")
+    not-run(w: Live, why: String, crashed?: Bool = false) {
+        for id; i in w.job.remaining() {
+            w.job.finished[id] = true
+            let ev = events.test-end(id, 'error', reason: "not run ({why})")
+            if crashed? && i == 0 {
+                attach-stderr(ev, w.proc.err-buf)
+            }
             ev['worker'] = w.slot
             emit(ev)
         }
@@ -745,7 +766,7 @@ pub class Sched {
             ),
             _         => events.test-end(id, 'exit', dur: dur, output: output, code: p.code),
         }
-        ev['stderr_tail'] = tail-str(p.err-buf, SNIPPET_LIMIT)
+        attach-stderr(ev, p.err-buf)
         ev['worker'] = w.slot
         w.job.finished[id] = true
         emit(ev)
@@ -769,13 +790,11 @@ pub class Sched {
                 output: output,
                 hard?: true
             ),
-            (_, $sig, _) => events.test-end(
-                id,
-                'crash',
-                dur: dur,
-                output: output,
-                signal: signal-name(sig)
-            ),
+            (_, $sig, _) => do {
+                let ev = events.test-end(id, 'crash', dur: dur, output: out, signal: signal-name(sig))
+                attach-stderr(ev, p.err-buf)
+                ev
+            },
             (_, _, 0)  => events.test-end(id, 'pass', dur: dur),
             (_, _, 77) => events.test-end(id, 'skip', reason: first[0] ?? 'exit status 77'),
             (_, _, c)  => events.test-end(id, 'exit', dur: dur, output: output, code: c),

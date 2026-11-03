@@ -333,6 +333,9 @@ pub fn failure(
     let stderr = clean(get-str(ev, 'stderr_tail') ?? '')
     section(out, 'worker stderr:', clip(stderr, max-lines), color?)
 
+    let report = clean(get-str(ev, 'crash_report') ?? '')
+    section(out, 'crash report:', lines-of(report), color?)
+
     if let $tmp = get-str(ev, 'tmp_dir') {
         out.push("  kept tmp dir: {tmp}")
     }

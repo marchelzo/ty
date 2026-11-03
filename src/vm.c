@@ -108,6 +108,7 @@
 #include "value.h"
 #include "jit/jit.h"
 #include "vm.h"
+#include "crash.h"
 #include "ty/debug.h"
 #include "bundle.h"
 
@@ -3356,6 +3357,7 @@ CleanupThread(void *ctx)
 #endif
 
         DebugThreadExit(ty);
+        CrashThreadFini();
 
         isize used = max(0, MemoryUsed);
         isize dead = atomic_fetch_add_explicit(&ty->group->DeadUsed, used, memory_order_relaxed);
@@ -3604,6 +3606,8 @@ vm_run_thread(void *p)
 
         MyTy = ty;
         MyId = ty->id = t->i;
+
+        CrashThreadInit();
 
         int argc = 0;
 
@@ -11039,6 +11043,16 @@ Next:
         }
 }
 
+char *
+CrashTrace(Ty *ty)
+{
+        ThrowCtx ctx = {0};
+
+        CaptureContext(ty, &ctx);
+
+        return FormatTrace(ty, &ctx, NULL);
+}
+
 inline static void
 FormatPanicEntryFor(Ty *ty, byte_vector *buf, char const *ip)
 {
@@ -11403,6 +11417,7 @@ vm_reload_dirs(Ty *ty)
 bool
 vm_init(Ty *ty, int ac, char **av)
 {
+        CrashInstall();
         GCBlockInit();
 
 #if defined(TY_CATCH_SIGSEGV)

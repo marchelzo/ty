@@ -1,0 +1,18 @@
+import os
+
+fn crash() {
+    os.kill(os.getpid(), os.SIGSEGV)
+}
+
+pub fn before() {
+    assert(true)
+}
+
+pub fn segv() {
+    print('about to crash')
+    crash()
+}
+
+pub fn after() {
+    assert(true)
+}

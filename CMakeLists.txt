@@ -469,6 +469,7 @@ set(_src_files
   src/bundle.c
   src/chan.c
   src/chrono.c
+  src/crash.c
   src/tz.c
   src/class.c
   src/compiler.c

@@ -11885,6 +11885,9 @@ EmitMethodCall(
                         INSN(CLASS_OF);
                         insn = INSTR_CALL_METHOD;
                         break;
+
+                default:
+                        UNREACHABLE();
                 }
         } else if (!strict) {
                 insn = INSTR_TRY_CALL_METHOD;
