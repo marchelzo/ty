@@ -8113,14 +8113,14 @@ emit_special_string(Ty *ty, Expr const *e)
 {
         int n = vN(e->expressions);
 
-        if (v__(e->strings, 0).length != 0) {
+        if (bN(v_0(e->strings)) != 0) {
                 INSN(STRING);
-                ESL(v__(e->strings, 0));
+                ESL(v_0(e->strings));
                 n += 1;
         }
 
         for (int i = 1; i < vN(e->strings); ++i) {
-                if (v__(e->strings, i).length != 0) {
+                if (bN(v__(e->strings, i)) != 0) {
                         n += 1;
                 }
         }
@@ -8137,12 +8137,9 @@ emit_special_string(Ty *ty, Expr const *e)
                         emit_repr_fmt(ty, fmt, ex, width);
                 } else {
                         EE(fmt);
-
                         INSN(INTEGER);
                         EiMAX(width);
-
                         EE(ex);
-
                         EMCALL(NAMES.fmt, 2);
                 }
 
@@ -8151,7 +8148,7 @@ emit_special_string(Ty *ty, Expr const *e)
                         ECALL(1, 0);
                 }
 
-                if (v__(e->strings, i + 1).length != 0) {
+                if (bN(v__(e->strings, i + 1)) != 0) {
                         INSN(STRING);
                         ESL(v__(e->strings, i + 1));
                 }

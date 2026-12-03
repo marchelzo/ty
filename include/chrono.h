@@ -174,6 +174,9 @@ bool
 ChronoFormatCivil(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en);
 
 bool
+ChronoFormatSpec(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en);
+
+bool
 ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, TzZone const *zone, char *err, usize en);
 
 bool

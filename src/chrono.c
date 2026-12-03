@@ -17,14 +17,15 @@ static struct {
         i64         u;
         char const *s;
         int         digits;
+        char const *word;
 } const Units[] = {
-        { TY_D,  "d",  3 },
-        { TY_H,  "h",  3 },
-        { TY_M,  "m",  3 },
-        { TY_S,  "s",  9 },
-        { TY_MS, "ms", 6 },
-        { TY_US, "us", 3 },
-        { TY_NS, "ns", 0 }
+        { TY_D,  "d",  3, "day"         },
+        { TY_H,  "h",  3, "hour"        },
+        { TY_M,  "m",  3, "minute"      },
+        { TY_S,  "s",  9, "second"      },
+        { TY_MS, "ms", 6, "millisecond" },
+        { TY_US, "us", 3, "microsecond" },
+        { TY_NS, "ns", 0, "nanosecond"  }
 };
 
 noreturn void
@@ -350,12 +351,24 @@ ChronoCivilAt(Civil *c, i128 ns, TzZone const *zone)
         ChronoCivilClock(c, ChronoFloorMod(wall, 86400) * TY_S + (i64)(ns - (i128)sec * TY_S));
 }
 
-typedef struct {
+typedef struct fmt Fmt;
+
+typedef bool Conversion(Fmt *f, char flag, bool dot, int width, int colons, char conv);
+
+struct fmt {
         byte_vector *buf;
         Civil const *c;
+        Conversion  *put;
+        u128         n;
+        u8           units;
+        bool         neg;
+        bool         shape;
         char        *err;
         usize        en;
-} Fmt;
+};
+
+static bool
+Walk(Fmt *f, char const *s, usize n);
 
 static bool
 Missing(Fmt *f, char conv, u8 part)
@@ -363,7 +376,8 @@ Missing(Fmt *f, char conv, u8 part)
         ty_snprintf(
                 f->err,
                 f->en,
-                "%%%c needs a %s",
+                "%s%c needs a %s",
+                f->shape ? "" : "%",
                 conv,
                 (part == CIVIL_DATE) ? "date"
               : (part == CIVIL_TIME) ? "time of day"
@@ -374,10 +388,11 @@ Missing(Fmt *f, char conv, u8 part)
 }
 
 static void
-PutNumber(Fmt *f, i64 n, int width, char pad, bool expanded)
+PutNumber(Fmt *f, i128 n, int width, char pad, bool expanded)
 {
-        char digits[24];
-        int  k  = ty_snprintf(digits, sizeof digits, "%"PRIu64, (n < 0) ? -(u64)n : (u64)n);
+        char        out[41];
+        char const *digits = Digits(out + 40, Magnitude(n));
+        int         k      = (int)strlen(digits);
 
         if (expanded && (n < 0 || n > 9999)) {
                 xvP(*f->buf, (n < 0) ? '-' : '+');
@@ -407,12 +422,12 @@ PutText(Fmt *f, char const *s, usize n, bool upper, int width)
 }
 
 static void
-PutFraction(Fmt *f, char conv, bool dot, int width)
+PutFraction(Fmt *f, i64 nsec, char conv, bool dot, int width)
 {
         char digits[16];
         int  k  = (width > 0) ? min(width, 9) : 9;
 
-        ty_snprintf(digits, sizeof digits, "%09d", (int)f->c->nsec);
+        ty_snprintf(digits, sizeof digits, "%09d", (int)nsec);
 
         while (conv == 'f' && width < 0 && k > 0 && digits[k - 1] == '0') {
                 k -= 1;
@@ -462,7 +477,7 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
         i64          iso;
 
         if ((text = Composite(conv)) != NULL) {
-                return ChronoFormatCivil(f->buf, text, strlen(text), c, f->err, f->en);
+                return Walk(f, text, strlen(text));
         }
 
         if (strchr("YCyGgmdejuwVUWaAbhB", conv) != NULL && !(c->has & CIVIL_DATE)) {
@@ -501,7 +516,7 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
 
         case 'N':
         case 'f':
-                PutFraction(f, conv, dot, width);
+                PutFraction(f, c->nsec, conv, dot, width);
                 return true;
 
         case 's':
@@ -517,10 +532,14 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
         case 'p': text = (c->hour < 12) ? "AM" : "PM";   tn = 2;                    break;
         case 'P': text = (c->hour < 12) ? "am" : "pm";   tn = 2;                    break;
         case 'Z': text = c->local->abbrev;               tn = strlen(text);         break;
-        case 'z': text = tmp;                            tn = OffsetText(tmp, c->local->offset, colons); break;
         case 'n': text = "\n";                           tn = 1;                    break;
         case 't': text = "\t";                           tn = 1;                    break;
         case '%': text = "%";                            tn = 1;                    break;
+
+        case 'z':
+                text = (flag == '#' && c->local->offset == 0) ? "Z" : tmp;
+                tn   = (text != tmp) ? 1 : (usize)OffsetText(tmp, c->local->offset, colons);
+                break;
 
         case 'Q':
                 text = (c->zone != NULL) ? TzName(c->zone) : tmp;
@@ -528,7 +547,7 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
                 break;
 
         default:
-                ty_snprintf(f->err, f->en, "unknown format directive: %%%c", conv);
+                ty_snprintf(f->err, f->en, "unknown format directive: %s%c", f->shape ? "" : "%", conv);
                 return false;
         }
 
@@ -547,20 +566,27 @@ Directive(Fmt *f, char flag, bool dot, int width, int colons, char conv)
         return true;
 }
 
-bool
-ChronoFormatCivil(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en)
+static void
+Emit(Fmt *f, char const *s, usize n)
 {
-        Fmt         f   = { buf, c, err, en };
+        if (f->buf != NULL) {
+                xvPn(*f->buf, s, n);
+        }
+}
+
+static bool
+Walk(Fmt *f, char const *s, usize n)
+{
         char const *end = s + n;
 
         while (s < end) {
                 if (*s != '%') {
-                        xvP(*buf, *s++);
+                        Emit(f, s++, 1);
                         continue;
                 }
 
                 char const *start  = s++;
-                char        flag   = (s < end && *s != '\0' && strchr("-_0^+", *s) != NULL) ? *s++ : '\0';
+                char        flag   = (s < end && *s != '\0' && strchr("-_0^+#", *s) != NULL) ? *s++ : '\0';
                 bool        dot    = (s < end && *s == '.');
                 int         width  = -1;
                 int         colons = 0;
@@ -578,16 +604,497 @@ ChronoFormatCivil(byte_vector *buf, char const *s, usize n, Civil const *c, char
                 }
 
                 if (s == end) {
-                        xvPn(*buf, start, end - start);
+                        Emit(f, start, end - start);
                         break;
                 }
 
-                if (!Directive(&f, flag, dot, width, colons, *s++)) {
+                if (!f->put(f, flag, dot, width, colons, *s++)) {
                         return false;
                 }
         }
 
         return true;
+}
+
+static bool
+CivilWalk(byte_vector *buf, char const *s, usize n, Civil const *c, bool shape, char *err, usize en)
+{
+        Fmt f = { .buf = buf, .c = c, .put = Directive, .shape = shape, .err = err, .en = en };
+
+        return Walk(&f, s, n);
+}
+
+bool
+ChronoFormatCivil(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en)
+{
+        return CivilWalk(buf, s, n, c, false, err, en);
+}
+
+static char const Numeric[] = "YCyGgmdejuwVUWHkIlMSs";
+
+static struct {
+        char c;
+        i64  u;
+        int  w;
+} const Fields[] = {
+        { 'd', TY_D, 1 },
+        { 'H', TY_H, 2 },
+        { 'M', TY_M, 2 },
+        { 'S', TY_S, 2 }
+};
+
+static int
+FieldOf(char conv)
+{
+        for (int i = 0; i < countof(Fields); ++i) {
+                if (Fields[i].c == conv) {
+                        return i;
+                }
+        }
+
+        return -1;
+}
+
+static u128
+FieldValue(Fmt const *f, int i)
+{
+        u128 v = f->n / (u64)Fields[i].u;
+
+        for (int j = i - 1; j >= 0; --j) {
+                if (f->units & (1u << j)) {
+                        return v % (u64)(Fields[j].u / Fields[i].u);
+                }
+        }
+
+        return v;
+}
+
+static void
+Sign(Fmt *f)
+{
+        if (f->neg) {
+                Emit(f, "-", 1);
+                f->neg = false;
+        }
+}
+
+static int
+PutPoint(Fmt *f, u64 frac, u64 u, int digits, bool trim)
+{
+        char out[24];
+        u64  scale = 1;
+
+        digits = min(digits, 18);
+
+        for (int i = 0; i < digits; ++i) {
+                scale *= 10;
+        }
+
+        frac = (u64)((u128)frac * scale / u);
+
+        while (trim && digits > 0 && frac % 10 == 0) {
+                frac   /= 10;
+                digits -= 1;
+        }
+
+        if (digits > 0) {
+                Emit(f, out, ty_snprintf(out, sizeof out, ".%0*"PRIu64, digits, frac));
+        }
+
+        return digits;
+}
+
+static void
+PutDecimal(Fmt *f, u128 whole, u64 frac, u64 u, int digits, char const *unit)
+{
+        char        out[41];
+        char const *s = Digits(out + 40, whole);
+
+        Emit(f, s, strlen(s));
+        PutPoint(f, frac, u, digits, true);
+        Emit(f, unit, strlen(unit));
+}
+
+static int
+Lead(u128 n)
+{
+        int i = 0;
+
+        while (i + 1 < countof(Units) && n < (u128)Units[i].u) {
+                i += 1;
+        }
+
+        return i;
+}
+
+static u128
+Rounded(u128 n, int last, int prec)
+{
+        u128 g = (u128)Units[last].u;
+
+        for (int k = 0; k < prec && Units[last].u <= TY_S && g % 10 == 0; ++k) {
+                g /= 10;
+        }
+
+        return (n + g / 2) / g * g;
+}
+
+static void
+PutPart(Fmt *f, int i, u128 whole, u64 frac, int digits, bool trim, bool words, bool sep)
+{
+        char        out[41];
+        char const *s = Digits(out + 40, whole);
+        int         k;
+
+        if (sep && words) {
+                Emit(f, ", ", 2);
+        }
+
+        Emit(f, s, strlen(s));
+
+        k = PutPoint(f, frac, Units[i].u, digits, trim);
+
+        if (!words) {
+                Emit(f, Units[i].s, strlen(Units[i].s));
+                return;
+        }
+
+        Emit(f, " ", 1);
+        Emit(f, Units[i].word, strlen(Units[i].word));
+
+        if (whole != 1 || k > 0) {
+                Emit(f, "s", 1);
+        }
+}
+
+static void
+PutParts(Fmt *f, int prec, int count, bool words)
+{
+        int const  lead = Lead(f->n);
+        int const  last = (lead > 3)  ? lead
+                        : (count > 0) ? min(lead + count - 1, 3)
+                        :               3;
+        bool const trim = (prec < 0);
+        u128       n    = (prec < 0 && count <= 0) ? f->n : Rounded(f->n, last, prec);
+        int        i    = Lead(n);
+        bool       sep  = false;
+
+        if (n == 0) {
+                Emit(f, words ? "0 seconds" : "0s", words ? 9 : 2);
+                return;
+        }
+
+        Sign(f);
+
+        if (i > 3) {
+                PutPart(f, i, n / (u64)Units[i].u, (u64)(n % (u64)Units[i].u), trim ? Units[i].digits : prec, trim, words, false);
+                return;
+        }
+
+        for (; i < 3 && i <= last; ++i) {
+                if (n >= (u128)Units[i].u) {
+                        PutPart(f, i, n / (u64)Units[i].u, 0, 0, true, words, sep);
+                        n  %= (u64)Units[i].u;
+                        sep = true;
+                }
+        }
+
+        if (last >= 3 && n != 0) {
+                PutPart(f, 3, n / TY_S, (u64)(n % TY_S), trim ? 9 : prec, trim, words, sep);
+        }
+}
+
+static bool
+Named(char const *s, char const *end, char const *name, int *count)
+{
+        usize const k = strlen(name);
+
+        if ((usize)(end - s) < k || memcmp(s, name, k) != 0) {
+                return false;
+        }
+
+        *count = 0;
+
+        for (s += k; s < end; ++s) {
+                if (!isdigit((u8)*s)) {
+                        return false;
+                }
+                *count = 10 * min(*count, 999) + (*s - '0');
+        }
+
+        return true;
+}
+
+static bool
+Probe(Fmt *f, char flag, bool dot, int width, int colons, char conv)
+{
+        int const i = FieldOf(conv);
+
+        if (i >= 0) {
+                f->units |= 1u << i;
+        }
+
+        if (conv == 'T' || conv == 'R') {
+                return Walk(f, Composite(conv), strlen(Composite(conv)));
+        }
+
+        return true;
+}
+
+static bool
+SpanDirective(Fmt *f, char flag, bool dot, int width, int colons, char conv)
+{
+        int const i   = FieldOf(conv);
+        char      pad = (flag == '-') ? '\0'
+                      : (flag == '_') ? ' '
+                      :                 '0';
+
+        switch (conv) {
+        case 'n': Emit(f, "\n", 1); return true;
+        case 't': Emit(f, "\t", 1); return true;
+        case '%': Emit(f, "%",  1); return true;
+
+        case 'T':
+        case 'R':
+                return Walk(f, Composite(conv), strlen(Composite(conv)));
+
+        case 'N':
+        case 'f':
+                Sign(f);
+                PutFraction(f, (i64)(f->n % TY_S), conv, dot, width);
+                return true;
+
+        case 'c':
+                PutParts(f, dot ? width : -1, dot ? -1 : width, false);
+                return true;
+
+        case 'd':
+        case 'H':
+        case 'M':
+        case 'S':
+                Sign(f);
+                PutNumber(f, FieldValue(f, i), (width >= 0 && !dot) ? width : Fields[i].w, pad, false);
+                if (dot) {
+                        PutPoint(f, (u64)(f->n % (u64)Fields[i].u), Fields[i].u, (width >= 0) ? width : 9, width < 0);
+                }
+                return true;
+
+        default:
+                ty_snprintf(f->err, f->en, "%s%c is not a duration directive", f->shape ? "" : "%", conv);
+                return false;
+        }
+}
+
+static void
+PutIso(Fmt *f)
+{
+        u128 const n = f->n % TY_D;
+
+        Sign(f);
+        Emit(f, "P", 1);
+
+        if (f->n >= TY_D) {
+                PutDecimal(f, f->n / TY_D, 0, 1, 0, "D");
+        }
+
+        if (n == 0 && f->n != 0) {
+                return;
+        }
+
+        Emit(f, "T", 1);
+
+        if (n >= TY_H) {
+                PutDecimal(f, n / TY_H, 0, 1, 0, "H");
+        }
+
+        if (n % TY_H >= TY_M) {
+                PutDecimal(f, n % TY_H / TY_M, 0, 1, 0, "M");
+        }
+
+        if (n % TY_M != 0 || n == 0) {
+                PutDecimal(f, n % TY_M / TY_S, (u64)(n % TY_S), TY_S, 9, "S");
+        }
+}
+
+static void
+PutAgo(Fmt *f, i128 d, int count)
+{
+        if (Magnitude(d) < TY_S) {
+                Emit(f, "now", 3);
+                return;
+        }
+
+        if (d < 0) {
+                Emit(f, "in ", 3);
+        }
+
+        f->n = Magnitude(d);
+
+        PutParts(f, -1, (count > 0) ? count : 2, false);
+
+        if (d > 0) {
+                Emit(f, " ago", 4);
+        }
+}
+
+static bool
+Span(Fmt *f, char const *s, usize n)
+{
+        byte_vector *buf = f->buf;
+
+        f->buf = NULL;
+        f->put = Probe;
+
+        Walk(f, s, n);
+
+        f->buf = buf;
+        f->put = SpanDirective;
+
+        return Walk(f, s, n);
+}
+
+static bool
+Shape(byte_vector *out, char const *s, usize n, char *err, usize en)
+{
+        char const *end = s + n;
+        char        tmp[32];
+
+        while (s < end) {
+                char const *p = s + 1;
+
+                if (*s == '.' && p < end && (*p == 'f' || *p == 'N')) {
+                        char const *q = p;
+                        while (q < end && *q == *p) {
+                                q += 1;
+                        }
+                        xvPn(*out, tmp, (q - p > 1) ? ty_snprintf(tmp, sizeof tmp, "%%.%d%c", (int)(q - p), *p)
+                                                    : ty_snprintf(tmp, sizeof tmp, "%%.%c", *p));
+                        s = q;
+                        continue;
+                }
+
+                if (*s == '.' && p < end && isdigit((u8)*p)) {
+                        char const *q = p;
+                        while (q < end && isdigit((u8)*q)) {
+                                q += 1;
+                        }
+                        if (q + 1 < end && *q == 'c' && isdigit((u8)q[1])) {
+                                ty_snprintf(err, en, "c takes .N or a count, not both");
+                                return false;
+                        }
+                        if (q < end && isalpha((u8)*q) && q - p < 4) {
+                                bool const num = (strchr(Numeric, *q) != NULL);
+                                xvPn(*out, tmp, ty_snprintf(tmp, sizeof tmp, "%%%s.%.*s%c", num ? "-" : "", (int)(q - p), p, *q));
+                                s = q + 1;
+                                continue;
+                        }
+                }
+
+                if (!isalpha((u8)*s)) {
+                        xvP(*out, *s++);
+                        continue;
+                }
+
+                char const *q = s;
+                int         k;
+
+                while (q < end && *q == *s) {
+                        q += 1;
+                }
+
+                k = (int)(q - s);
+
+                if (*s == 'c' && k == 1 && q < end && isdigit((u8)*q)) {
+                        char const *c = q;
+                        while (q < end && isdigit((u8)*q)) {
+                                q += 1;
+                        }
+                        xvPn(*out, tmp, ty_snprintf(tmp, sizeof tmp, "%%%.*sc", (int)min(q - c, 3), c));
+                } else if (*s == 'z' && k <= 4) {
+                        xvPn(*out, tmp, ty_snprintf(tmp, sizeof tmp, "%%%.*sz", k - 1, ":::"));
+                } else if (strchr(Numeric, *s) != NULL) {
+                        xvPn(*out, tmp, (k == 1) ? ty_snprintf(tmp, sizeof tmp, "%%-%c", *s)
+                                                 : ty_snprintf(tmp, sizeof tmp, "%%0%d%c", (int)min(k, 256), *s));
+                } else if (*s == 'f' || *s == 'N') {
+                        xvPn(*out, tmp, (k == 1) ? ty_snprintf(tmp, sizeof tmp, "%%%c", *s)
+                                                 : ty_snprintf(tmp, sizeof tmp, "%%%d%c", (int)min(k, 256), *s));
+                } else if (k == 1) {
+                        xvPn(*out, tmp, ty_snprintf(tmp, sizeof tmp, "%%%c", *s));
+                } else {
+                        ty_snprintf(err, en, "'%.*s': %c can't be repeated", k, s, *s);
+                        return false;
+                }
+
+                s = q;
+        }
+
+        return true;
+}
+
+static bool
+Is(char const *s, usize n, char const *name)
+{
+        return (strlen(name) == n) && (memcmp(s, name, n) == 0);
+}
+
+static struct {
+        char const *name;
+        char const *spec;
+} const Presets[] = {
+        { "date",     "%F"                 },
+        { "time",     "%T"                 },
+        { "datetime", "%F %T"              },
+        { "email",    "%a, %d %b %Y %T %z" },
+        { "unix",     "%s"                 }
+};
+
+static char const *
+IsoSpec(u8 has)
+{
+        return (has & CIVIL_ZONE)                                  ? "%FT%T%.f%#:z"
+             : ((has & (CIVIL_DATE | CIVIL_TIME)) == CIVIL_DATE)   ? "%F"
+             : ((has & (CIVIL_DATE | CIVIL_TIME)) == CIVIL_TIME)   ? "%T%.f"
+             :                                                       "%FT%T%.f";
+}
+
+bool
+ChronoFormatSpec(byte_vector *buf, char const *s, usize n, Civil const *c, char *err, usize en)
+{
+        static char const http[] = "%a, %d %b %Y %T GMT";
+        byte_vector       shape  = {0};
+        Civil             utc    = {0};
+        bool              ok;
+
+        if (Is(s, n, "iso")) {
+                return CivilWalk(buf, IsoSpec(c->has), strlen(IsoSpec(c->has)), c, false, err, en);
+        }
+
+        if (Is(s, n, "http") && !(c->has & CIVIL_ZONE)) {
+                ty_snprintf(err, en, "http needs a time zone");
+                return false;
+        }
+
+        if (Is(s, n, "http")) {
+                ChronoCivilAt(&utc, c->instant, TzUtc());
+                return CivilWalk(buf, http, sizeof http - 1, &utc, false, err, en);
+        }
+
+        for (int i = 0; i < countof(Presets); ++i) {
+                if (Is(s, n, Presets[i].name)) {
+                        return CivilWalk(buf, Presets[i].spec, strlen(Presets[i].spec), c, false, err, en);
+                }
+        }
+
+        if (memchr(s, '%', n) != NULL) {
+                return CivilWalk(buf, s, n, c, false, err, en);
+        }
+
+        ok = Shape(&shape, s, n, err, en)
+          && CivilWalk(buf, vv(shape), vN(shape), c, true, err, en);
+
+        xvF(shape);
+
+        return ok;
 }
 
 static int
@@ -613,58 +1120,122 @@ FormatPrecision(char const **s, char const *end)
         return p;
 }
 
-bool
-ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, TzZone const *zone, char *err, usize en)
+static int
+ZoneSuffix(char const *s, usize *n, TzZone const **zone)
 {
-        char const *end  = s + n;
-        u128        abs  = Magnitude(v->ns);
-        i64         unit = 0;
+        char const *at = NULL;
+
+        for (usize i = 0; i < *n; ++i) {
+                at = (s[i] == '@') ? s + i : at;
+        }
+
+        if (at == NULL || at + 1 == s + *n) {
+                return 0;
+        }
+
+        for (char const *p = at + 1; p < s + *n; ++p) {
+                if (!isalnum((u8)*p) && strchr("_/+:-", *p) == NULL) {
+                        return 0;
+                }
+        }
+
+        *zone = Is(at + 1, s + *n - at - 1, "local") ? TzSystem() : TzFind(at + 1, s + *n - at - 1);
+        *n    = at - s;
+
+        return (*zone != NULL) ? 1 : -1;
+}
+
+static bool
+FormatTime(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, TzZone const *zone, char *err, usize en)
+{
+        char const *p  = s;
+        usize const n0 = n;
+        Civil       c  = {0};
         int         prec;
-        Civil       c    = {0};
 
-        if (v->type == VALUE_TIME) {
-                ChronoCivilAt(&c, v->ns, !IsWallClock(v->clk) ? TzUtc() : (zone != NULL) ? zone : TzSystem());
+        if (ZoneSuffix(s, &n, &zone) < 0) {
+                ty_snprintf(err, en, "unknown time zone: '%.*s'", (int)(n0 - n - 1), s + n + 1);
+                return false;
         }
 
-        if (v->type == VALUE_TIME && memchr(s, '%', n) != NULL) {
-                return ChronoFormatCivil(buf, s, n, &c, err, en);
+        ChronoCivilAt(&c, v->ns, !IsWallClock(v->clk) ? TzUtc() : (zone != NULL) ? zone : TzSystem());
+
+        if (Named(s, s + n, "ago", &prec)) {
+                PutAgo(&(Fmt) { .buf = buf }, ChronoNow(ty, v->clk) - v->ns, prec);
+                return true;
         }
 
-        prec = FormatPrecision(&s, end);
+        prec = FormatPrecision(&p, s + n);
 
-        if (prec == -2 || (v->type == VALUE_TIME && s != end)) {
-                goto BadSpec;
+        if (prec != -2 && p == s + n && prec == -1 && IsWallClock(v->clk)) {
+                return CivilWalk(buf, DateFormat, sizeof DateFormat - 1, &c, false, err, en);
         }
 
-        if (v->type == VALUE_TIME && prec == -1 && IsWallClock(v->clk)) {
-                return ChronoFormatCivil(buf, DateFormat, sizeof DateFormat - 1, &c, err, en);
-        }
-
-        if (v->type == VALUE_TIME) {
+        if (prec != -2 && p == s + n) {
                 ShowScaled(buf, v->ns, TY_S, prec, true);
                 return true;
         }
 
-        if (s != end && ChronoUnit(s, end, &unit) != end - s) {
-                goto BadSpec;
+        return ChronoFormatSpec(buf, s, n, &c, err, en);
+}
+
+static bool
+FormatSpan(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, char *err, usize en)
+{
+        char const *p     = s;
+        char const *end   = s + n;
+        i64         unit  = 0;
+        int         prec  = FormatPrecision(&p, end);
+        int         count = 0;
+        byte_vector shape = {0};
+        Fmt         f     = { .buf = buf, .n = Magnitude(v->ns), .neg = (v->ns < 0), .err = err, .en = en };
+        bool        ok;
+
+        if (Is(s, n, "iso")) {
+                PutIso(&f);
+                return true;
         }
 
+        if (prec != -2 && Named(p, end, "words", &count)) {
+                PutParts(&f, prec, count, true);
+                return true;
+        }
+
+        if (prec != -2 && (p == end || ChronoUnit(p, end, &unit) == end - p)) {
+                goto Units;
+        }
+
+        if (memchr(s, '%', n) != NULL) {
+                return Span(&f, s, n);
+        }
+
+        f.shape = true;
+        ok      = Shape(&shape, s, n, err, en) && Span(&f, vv(shape), vN(shape));
+
+        xvF(shape);
+
+        return ok;
+
+Units:
         if (unit == 0 && prec == -1) {
                 char const *dur = ChronoShowDuration(ty, v->ns);
                 xvPn(*buf, dur, strlen(dur));
                 return true;
         }
 
-        unit = (unit != 0) ? unit : UnitFor(abs);
+        unit = (unit != 0) ? unit : UnitFor(f.n);
 
         ShowScaled(buf, v->ns, unit, prec, false);
         xvPn(*buf, UnitName(unit), strlen(UnitName(unit)));
 
         return true;
+}
 
-BadSpec:
-        ty_snprintf(err, en, "bad format spec for %s", VSC(v));
-        return false;
+bool
+ChronoFormat(Ty *ty, byte_vector *buf, Value const *v, char const *s, usize n, TzZone const *zone, char *err, usize en)
+{
+        return (v->type == VALUE_TIME) ? FormatTime(ty, buf, v, s, n, zone, err, en)
+             :                           FormatSpan(ty, buf, v, s, n, err, en);
 }
 
 typedef struct {

@@ -570,7 +570,7 @@ pub class Cookie {
         if secure       { parts.push('Secure')            }
         if http-only    { parts.push('HttpOnly')          }
         if let $t = expires {
-            parts.push("Expires={time.format(t, '%a, %d %b %Y %T GMT', 'UTC')}")
+            parts.push("Expires={t:http}")
         }
         parts.join('; ')
     }

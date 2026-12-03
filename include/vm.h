@@ -285,9 +285,6 @@ Module *
 vm_foreign_caller_module(Ty *ty);
 
 void
-vm_to_string(Ty *ty, Value *v);
-
-void
 vm_concat_strings(Ty *ty, int n);
 
 Value

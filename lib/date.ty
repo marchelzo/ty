@@ -887,10 +887,7 @@ fn phrase(a, b, parts: Int, largest: Unit, empty: String) -> String {
 }
 
 fn formatted(x: Civil, spec: String, w: Int) -> String {
-    match spec.search('%') {
-        nil => "{x}".__fmt__(spec, w),
-        i   => x.format(spec[i;]).__fmt__(spec[;i], w)
-    }
+    time-fmt(x, spec, w)
 }
 
 fn parsed(text: String, format: ?String) -> chrono::Tm {

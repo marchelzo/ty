@@ -926,7 +926,7 @@ fn _now() -> String {
 
 fn _date-text(x: date.Date | date.DateTime | date.TimeOfDay | date.Zoned | date.Instant) -> String {
     match x {
-        t: Time => time.format(t, '%FT%T%.fZ', 'UTC'),
+        t: Time => "{t:iso@UTC}",
         d       => "{d}"
     }
 }

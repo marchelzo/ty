@@ -54,7 +54,7 @@ use Row = {
     cpu:     Duration | nil,
     pct:     Float | nil,
     rss:     Int | nil,
-    age:     Duration | nil,
+    age:     time.WallTime | nil,
     threads: Int | nil,
     name:    String,
     names:   Array[String],
@@ -111,7 +111,7 @@ fn row(p: Process, before: Dict[Int, Duration], dt: Duration) -> Row {
     let name = safe(-> p.name) ?? exe.?name ?? arg0 ?? '?'
     let cpu  = safe(-> p.cpu)
     let uid  = safe(-> p.uid)
-    let age  = safe(-> p.age)
+    let age  = safe(-> p.started)
 
     return {
         pid:     p.pid,
@@ -149,17 +149,11 @@ fn fmt-bytes(n: Int) -> String {
 }
 
 fn fmt-cpu(d: Duration) -> String {
-    let n = int(d.secs)
-    return (n >= 3600) ? "{n / 3600}:{n / 60 % 60:02}:{n % 60:02}"
-         :               "{n / 60}:{(d % 1m).secs:05.2f}"
+    "{d:.2}"
 }
 
-fn fmt-age(d: Duration) -> String {
-    let n = int(d.secs)
-    return (n < 60)    ? "{n}s"
-         : (n < 3600)  ? "{n / 60}m{n % 60:02}s"
-         : (n < 86400) ? "{n / 3600}h{n / 60 % 60:02}m"
-         :               "{n / 86400}d{n / 3600 % 24:02}h"
+fn fmt-age(d: time.WallTime) -> String {
+    "{d:ago}"
 }
 
 fn cell(text: String | nil, width: Int, style: String, left?: Bool = false) -> String {
@@ -240,7 +234,7 @@ fn render(rows: Array[Row], re: Regex | nil) {
             cell((r.pct == nil) ? nil : "{r.pct:.1f}", 5, pct-style(r.pct)),
             cell((r.cpu == nil) ? nil : fmt-cpu(r.cpu), 9, cpu-style(r.cpu)),
             cell((r.rss == nil) ? nil : fmt-bytes(r.rss), 5, rss-style(r.rss)),
-            cell((r.age == nil) ? nil : fmt-age(r.age), 7, 'cyan'),
+            cell((r.age == nil) ? nil : fmt-age(r.age), 12, 'cyan'),
             cell((r.threads == nil) ? nil : "{r.threads}", 3, 'dim'),
             command(r, re)
         ].join('  ')
@@ -260,7 +254,7 @@ fn sort-key(by: String) -> (Row -> Any) {
         'pct'     => (r -> r.pct ?? -1.0),
         'cpu'     => (r -> r.cpu ?? -1s),
         'mem'     => (r -> r.rss ?? -1),
-        'age'     => (r -> r.age ?? -1s),
+        'age'     => (r -> r.age ?? 1s.ago),
         'threads' => (r -> r.threads ?? -1),
         'name'    => (r -> r.name),
         'user'    => (r -> r.user ?? ''),

@@ -5843,8 +5843,8 @@ DefaultStr(Ty *ty, int class)
             && (mine->info == root->info);
 }
 
-void
-vm_to_string(Ty *ty, Value *v)
+inline static void
+IntoString(Ty *ty, Value *v)
 {
         switch (v->type) {
         case VALUE_STRING:
@@ -5877,39 +5877,39 @@ vm_concat_strings(Ty *ty, int n)
 {
         usize base = vN(STACK) - n;
         usize last = base;
-        usize k    = 0;
+        usize len  = 0;
 
         for (usize i = base; i < base + n; ++i) {
                 if (v_(STACK, i)->type != VALUE_STRING) {
                         Value v = v__(STACK, i);
-                        vm_to_string(ty, &v);
+                        IntoString(ty, &v);
                         *v_(STACK, i) = v;
                 }
                 if (sN(*v_(STACK, i)) > 0) {
                         last = i;
-                        k   += sN(*v_(STACK, i));
+                        len += sN(*v_(STACK, i));
                 }
         }
 
-        if (sN(*v_(STACK, last)) == k) {
+        if (sN(*v_(STACK, last)) == len) {
                 *v_(STACK, base) = v__(STACK, last);
                 vN(STACK) = base + 1;
                 return;
         }
 
-        char *str = value_string_alloc(ty, k);
+        char *str = value_string_alloc(ty, len);
 
-        k = 0;
+        len = 0;
         for (usize i = base; i < base + n; ++i) {
                 Value const *v = v_(STACK, i);
                 if (sN(*v) > 0) {
-                        memcpy(str + k, ss(*v), sN(*v));
-                        k += sN(*v);
+                        memcpy(str + len, ss(*v), sN(*v));
+                        len += sN(*v);
                 }
         }
 
         vN(STACK) = base;
-        xvP(STACK, STRING(str, k));
+        vPx(STACK, STRING(str, len));
 }
 
 void
@@ -7397,16 +7397,11 @@ DoRange(Ty *ty, bool inclusive)
         PutMember(v, NAMES.b, b);
 }
 
-static void
+inline static void
 DoStringLiteral(Ty *ty, i32 i)
 {
         InternEntry const *interned = intern_entry(&xD.strings, i);
-        push(
-                STRING_NOGC(
-                        interned->name,
-                        (uptr)interned->data
-                )
-        );
+        push(xSs(interned->name, (uptr)interned->data));
 }
 
 void

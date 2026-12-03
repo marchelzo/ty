@@ -238,6 +238,126 @@ pub fn durations-format-with-units() {
     assert-throws(time.format(1s, 'parsecs'))
 }
 
+pub fn durations-format-with-directives() {
+    let d = 4h + 13m + 10.229s
+    let cases = [
+        ("{d:%T%.3f}",          '04:13:10.229'),
+        ("{d:%M:%S}",           '253:10'),
+        ("{d:%_Hh %% %Mm}",     ' 4h % 13m'),
+        ("{d:%M:%.3S}",         '253:10.229'),
+        ("{d:%H:%.1M}",         '04:13.1'),
+        ("{d:%.S}",             '15190.229'),
+        ("{d:H:MM:SS.fff}",     '4:13:10.229'),
+        ("{d:HH:MM:SS}",        '04:13:10'),
+        ("{d:M:SS}",            '253:10'),
+        ("{d:S.f}",             '15190.229'),
+        ("{d:%-Hh%Mm}",         '4h13m'),
+        ("{d:T}",               '04:13:10'),
+        ("{d:>10R}",            '     04:13'),
+        ("{d:.1H}",             '4.2'),
+        ("{d:c}",               '4h13m10.229s'),
+        ("{d:.1c}",             '4h13m10.2s'),
+        ("{d:.0c}",             '4h13m10s'),
+        ("{d:->14c}",           '--4h13m10.229s'),
+        ("{26h + 5s:d HH:MM:SS}", '1 02:00:05'),
+        ("{26h + 5s:T}",        '26:00:05'),
+        ("{229ms:c}",           '229ms'),
+        ("{1500ns:c}",          '1.5us'),
+        ("{0s:c}",              '0s'),
+        ("{1d + 3s:c}",         '1d3s'),
+        ("{5s - 90s:MM:SS}",    '-01:25'),
+        ("{5s - 90s:c}",        '-1m25s'),
+        ("{d:iso}",             'PT4H13M10.229S'),
+        ("{1d + 2s:iso}",       'P1DT2S'),
+        ("{3d:iso}",            'P3D'),
+        ("{0s:iso}",            'PT0S'),
+        ("{5s - 90s:iso}",      '-PT1M25S'),
+        ("{d:words}",           '4 hours, 13 minutes, 10.229 seconds'),
+        ("{1d + 1s:words}",     '1 day, 1 second'),
+        ("{1.5s:words}",        '1.5 seconds'),
+        ("{229ms:words}",       '229 milliseconds'),
+        ("{0s:words}",          '0 seconds'),
+        ("{d:d}",               '0.175812836d'),
+        ("{d:h}",               '4.219508056h'),
+        ("{d:.2}",              '4.22h'),
+    ]
+    for (got, want) in cases {
+        assert(got == want, "{got:?} != {want:?}")
+    }
+    assert(d.format('HH:MM') == '04:13')
+    assert(time.format(d, 'c') == '4h13m10.229s')
+    assert-throws(time.format(d, 'Y'), ValueError, /Y is not a duration directive/)
+    assert-throws(time.format(d, '%Y'), ValueError, /%Y is not a duration directive/)
+}
+
+pub fn compact-and-word-durations-take-precision() {
+    let dt = 2d + 10h + 43m + 55.1s
+    let cases = [
+        ("{dt:.2d}",                  '2.45d'),
+        ("{dt:c}",                    '2d10h43m55.1s'),
+        ("{dt:c1}",                   '2d'),
+        ("{dt:c2}",                   '2d11h'),
+        ("{dt:c3}",                   '2d10h44m'),
+        ("{dt:.3c}",                  '2d10h43m55.100s'),
+        ("{dt:%3c}",                  '2d10h44m'),
+        ("{dt:%.3c}",                 '2d10h43m55.100s'),
+        ("{dt:words}",                '2 days, 10 hours, 43 minutes, 55.1 seconds'),
+        ("{dt:words2}",               '2 days, 11 hours'),
+        ("{dt:.0words}",              '2 days, 10 hours, 43 minutes, 55 seconds'),
+        ("{23h + 59m + 40s:c2}",      '1d'),
+        ("{23h + 59m + 40s:words2}",  '1 day'),
+        ("{999.6ms:.0c}",             '1s'),
+        ("{1.25s:.1c}",               '1.3s'),
+        ("{1s:.3words}",              '1.000 seconds'),
+        ("{1h + 30s:c2}",             '1h1m'),
+        ("{5s - 90.5s:c2}",           '-1m26s'),
+    ]
+    for (got, want) in cases {
+        assert(got == want, "{got:?} != {want:?}")
+    }
+    assert("{time.time() - 3h - 5m - 40s:ago3}" == '3h5m40s ago')
+    assert("{time.time() - 3h - 5m - 40s:ago1}" == '3h ago')
+    assert-throws(time.format(dt, '.1c2'), ValueError, /not both/)
+}
+
+pub fn times-format-with-shapes-and-presets() {
+    let cases = [
+        ("{NOON:iso@UTC}",                   '2026-07-02T12:00:00.123456789Z'),
+        ("{NOON:iso@Asia/Tokyo}",            '2026-07-02T21:00:00.123456789+09:00'),
+        ("{NOON:Y-mm-dd HH:MM:SS.fff@UTC}",  '2026-07-02 12:00:00.123'),
+        ("{NOON:dd.mm.Y@UTC}",               '02.07.2026'),
+        ("{NOON:I:MM p@UTC}",                '12:00 PM'),
+        ("{NOON:a, b d@UTC}",                'Thu, Jul 2'),
+        ("{NOON:A@UTC}",                     'Thursday'),
+        ("{NOON:%V@UTC}",                    '27'),
+        ("{NOON:z zz zzz zzzz@-04:00}",      '-0400 -04:00 -04:00:00 -04'),
+        ("{NOON:SS.ffffff}",                 '00.123456'),
+        ("{NOON:http}",                      'Thu, 02 Jul 2026 12:00:00 GMT'),
+        ("{NOON:http@Asia/Tokyo}",           'Thu, 02 Jul 2026 12:00:00 GMT'),
+        ("{NOON:email@UTC}",                 'Thu, 02 Jul 2026 12:00:00 +0000'),
+        ("{NOON:datetime@UTC}",              '2026-07-02 12:00:00'),
+        ("{NOON:date@UTC}",                  '2026-07-02'),
+        ("{NOON:time@UTC}",                  '12:00:00'),
+        ("{NOON:unix}",                      '1782993600'),
+        ("{NOON:.3}",                        '1782993600.123'),
+        ("{NOON:@UTC}",                      'Thu Jul  2 12:00:00 PM UTC 2026'),
+        ("{NOON:>12date@UTC}",               '  2026-07-02'),
+        ("{NOON:%F@UTC}",                    '2026-07-02'),
+        ("{NOON:%^a@UTC}",                   'THU'),
+    ]
+    for (got, want) in cases {
+        assert(got == want, "{got:?} != {want:?}")
+    }
+    assert("{time.time() - 3h - 5m - 1s:ago}" == '3h5m ago')
+    assert("{time.time() + 2d + 1h + 30s:ago}" == 'in 2d1h')
+    assert("{time.time():ago}" == 'now')
+    assert("{NOON}" == str(NOON))
+    assert(NOON.format('HH:MM', 'UTC') == '12:00')
+    assert(time.strftime('date', NOON) == 'date')
+    assert-throws(time.format(NOON, 'aa'), ValueError, /a can't be repeated/)
+    assert-throws(time.format(NOON, 'T@Mars/Base'), ValueError, /unknown time zone: 'Mars\/Base'/)
+}
+
 pub fn clocks-do-not-mix() {
     let mono: Any = time.now()
     let wall: Any = time.time()

@@ -8824,7 +8824,7 @@ TmCivil(Ty *ty, char const *_name__, Value const *tm, TzLocal *local, Civil *c)
 }
 
 static Value
-FormatOrThrow(Ty *ty, char const *_name__, Value const *x, Value const *spec, Civil const *c, TzZone const *zone)
+FormatOrThrow(Ty *ty, char const *_name__, Value const *x, Value const *spec, Civil const *c, TzZone const *zone, bool dsl)
 {
         byte_vector buf = {0};
         Value       str = NIL;
@@ -8832,8 +8832,9 @@ FormatOrThrow(Ty *ty, char const *_name__, Value const *x, Value const *spec, Ci
         bool        ok       = false;
 
         WITH_SCRATCH {
-                ok = (c != NULL) ? ChronoFormatCivil(&buf, (char const *)ss(*spec), sN(*spec), c, err, sizeof err)
-                                 : ChronoFormat(ty, &buf, x, (char const *)ss(*spec), sN(*spec), zone, err, sizeof err);
+                ok = (c == NULL) ? ChronoFormat(ty, &buf, x, (char const *)ss(*spec), sN(*spec), zone, err, sizeof err)
+                   : dsl         ? ChronoFormatSpec(&buf, (char const *)ss(*spec), sN(*spec), c, err, sizeof err)
+                   :               ChronoFormatCivil(&buf, (char const *)ss(*spec), sN(*spec), c, err, sizeof err);
                 if (ok) {
                         str = vSs(vv(buf), vN(buf));
                 }
@@ -9001,7 +9002,8 @@ TY_BUILTIN_RAW(time_format)
                 &x,
                 &spec,
                 NULL,
-                ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), NULL)
+                ZoneOr(ty, _name__, OptArg(ty, argc, kwargs, 2, "zone"), NULL),
+                true
         );
 }
 
@@ -9027,7 +9029,7 @@ TY_BUILTIN_RAW(time_formatcivil)
                 ChronoCivilClock(&c, ns);
         }
 
-        return FormatOrThrow(ty, _name__, NULL, &spec, &c, NULL);
+        return FormatOrThrow(ty, _name__, NULL, &spec, &c, NULL, true);
 }
 
 // time.strftime(
@@ -9048,15 +9050,16 @@ TY_BUILTIN_RAW(time_strftime)
         switch (t.type) {
         case VALUE_TUPLE:
                 TmCivil(ty, _name__, &t, &local, &c);
-                return FormatOrThrow(ty, _name__, NULL, &fmt, &c, NULL);
+                break;
 
-        case VALUE_TIME:
-                return FormatOrThrow(ty, _name__, &t, &fmt, NULL, zone);
+        case VALUE_NIL:
+                t = TIME(ChronoNow(ty, CLOCK_REALTIME), CLOCK_REALTIME);
 
         default:
-                t = TIME(ChronoNow(ty, CLOCK_REALTIME), CLOCK_REALTIME);
-                return FormatOrThrow(ty, _name__, &t, &fmt, NULL, zone);
+                ChronoCivilAt(&c, t.ns, !IsWallClock(t.clk) ? TzUtc() : (zone != NULL) ? zone : TzSystem());
         }
+
+        return FormatOrThrow(ty, _name__, NULL, &fmt, &c, NULL, false);
 }
 
 // time.strptime(s: String, fmt: ?String = nil) -> time::Tm
