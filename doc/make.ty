@@ -477,16 +477,16 @@ if #pages == 0 {
         let dest = out-dir / "pkg-{mod-slug(mod)}.html"
         let mods-arg = pkg-modules.join(',')
         let cmd = "{ty-bin} --color=always {doc-ty}"
-            " --types-file {index-file}"
-            " --search-index {search-file}"
-            " --modules {mods-arg}"
-            " {mod} 2>&1"
-        let result = sh(cmd).stdout
-        if result == nil || str(result) == '' {
+                  " --types-file {index-file}"
+                  " --search-index {search-file}"
+                  " --modules {mods-arg}"
+                  " {mod} 2>&1"
+        let stdout = sh(cmd).stdout
+        if !stdout {
             print("  pkg-{mod-slug(mod)}.html SKIPPED")
             continue
         }
-        dest.write(str(result))
+        dest.write(stdout)
         print("  pkg-{mod-slug(mod)}.html")
         pkg-built += 1
     }
