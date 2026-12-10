@@ -1852,12 +1852,23 @@ bind_primitive_nominal(T2Checker *checker, int class_id)
                 return;
         }
 
-        T2Type bound = t2_nominal(checker->universe, nominal->symbol, NULL, 0);
         if (class_id == CLASS_FUNCTION) {
+                T2Type args[2] = {
+                        t2_primitive(checker->universe, T2_TYPE_PACK_ANY),
+                        t2_primitive(checker->universe, T2_TYPE_DYNAMIC)
+                };
+                T2Type bound = t2_nominal(
+                        checker->universe,
+                        nominal->symbol,
+                        (nominal->arity == 0) ? NULL : args,
+                        nominal->arity
+                );
                 (void)t2_primitive_bind_nominal(checker->universe, T2_TYPE_FUNCTION, bound);
                 (void)t2_primitive_bind_nominal(checker->universe, T2_TYPE_OVERLOAD, bound);
                 return;
         }
+
+        T2Type bound = t2_nominal(checker->universe, nominal->symbol, NULL, 0);
 
         T2Type primitive = primitive_class_type(checker, class_id);
         if (primitive == T2_TYPE_INVALID) {
@@ -2169,10 +2180,33 @@ apply_nominal(
                      nominal->arity <= sizeof dynamic_arguments / sizeof dynamic_arguments[0]
                 )
         ) {
+                Class const *class = (
+                        (checker->ty != NULL)
+                     && (nominal->class_id >= 0)
+                     && (nominal->class_id < class_count(checker->ty))
+                )
+                                   ? class_get(checker->ty, nominal->class_id)
+                                   : NULL;
+                ClassDefinition const *definition = (
+                        (class != NULL)
+                     && (class->def != NULL)
+                     && (class->def->type != STATEMENT_TAG_DEFINITION)
+                )
+                                                  ? class->def->class
+                                                  : NULL;
+                usize declared_arity = (definition != NULL)
+                                     ? vN(definition->type_params)
+                                     : 0;
                 for (usize i = 0; i < nominal->arity; ++i) {
+                        Expr const *parameter = (i < declared_arity)
+                                              ? v__(definition->type_params, (int)i)
+                                              : NULL;
+                        bool is_pack = (parameter != NULL)
+                                    && (parameter->symbol != NULL)
+                                    && SymbolIsParamPack(parameter->symbol);
                         dynamic_arguments[i] = t2_primitive(
                                 checker->universe,
-                                T2_TYPE_DYNAMIC
+                                is_pack ? T2_TYPE_PACK_ANY : T2_TYPE_DYNAMIC
                         );
                 }
                 arguments      = dynamic_arguments;
@@ -2784,6 +2818,9 @@ adopt_interface(T2Checker *checker, T2Interface const *interface)
 }
 
 static T2Type
+pack_of_callable(T2Universe *universe, T2Type callable);
+
+static T2Type
 instantiate_member_x(
         T2Checker      *checker,
         T2Member const *member,
@@ -2808,20 +2845,37 @@ instantiate_member_x(
         if (declaration != NULL) {
                 T2Type source = receiver;
                 if (t2_type_kind(checker->universe, source) != T2_TYPE_NOMINAL) {
-                        int receiver_class = -1;
-                        switch (t2_type_kind(checker->universe, source)) {
-                        case T2_TYPE_STRING:
-                        case T2_TYPE_LITERAL_STRING: receiver_class = CLASS_STRING; break;
-                        case T2_TYPE_INT:
-                        case T2_TYPE_LITERAL_INT:    receiver_class = CLASS_INT;    break;
-                        case T2_TYPE_FLOAT:          receiver_class = CLASS_FLOAT;  break;
-                        case T2_TYPE_BOOL:
-                        case T2_TYPE_LITERAL_BOOL:   receiver_class = CLASS_BOOL;   break;
-                        case T2_TYPE_OBJECT:         receiver_class = CLASS_OBJECT; break;
-                        }
-                        T2Nominal *native = find_class_nominal(checker, receiver_class);
-                        if (native != NULL && native->arity == 0) {
-                                source = t2_nominal(checker->universe, native->symbol, NULL, 0);
+                        T2TypeKind source_kind = t2_type_kind(checker->universe, source);
+                        if (source_kind == T2_TYPE_FUNCTION) {
+                                T2Nominal *native = find_class_nominal(checker, CLASS_FUNCTION);
+                                if (native != NULL && native->arity == 2) {
+                                        T2Type args[2] = {
+                                                pack_of_callable(checker->universe, source),
+                                                t2_callable_result(checker->universe, source)
+                                        };
+                                        source = t2_nominal(
+                                                checker->universe,
+                                                native->symbol,
+                                                args,
+                                                2
+                                        );
+                                }
+                        } else {
+                                int receiver_class = -1;
+                                switch (source_kind) {
+                                case T2_TYPE_STRING:
+                                case T2_TYPE_LITERAL_STRING: receiver_class = CLASS_STRING; break;
+                                case T2_TYPE_INT:
+                                case T2_TYPE_LITERAL_INT:    receiver_class = CLASS_INT;    break;
+                                case T2_TYPE_FLOAT:          receiver_class = CLASS_FLOAT;  break;
+                                case T2_TYPE_BOOL:
+                                case T2_TYPE_LITERAL_BOOL:   receiver_class = CLASS_BOOL;   break;
+                                case T2_TYPE_OBJECT:         receiver_class = CLASS_OBJECT; break;
+                                }
+                                T2Nominal *native = find_class_nominal(checker, receiver_class);
+                                if (native != NULL && native->arity == 0) {
+                                        source = t2_nominal(checker->universe, native->symbol, NULL, 0);
+                                }
                         }
                 }
                 T2Type projected = t2_nominal_project(
@@ -25156,6 +25210,36 @@ infer_single_function(T2Checker *checker, Expr const *function)
                         "function-fallthrough",
                         "the function's final value does not match its declared result type"
                 );
+        } else if (
+                !frame.generator
+             && frame.inferred_result
+             && (function->fn->body != NULL)
+             && ((body.outcomes & (T2_FLOW_FALLS_THROUGH | T2_FLOW_RETURNS)) == 0)
+        ) {
+                T2Type never = t2_primitive(checker->universe, T2_TYPE_NEVER);
+                result = never;
+                (void)constrain_type(
+                        checker,
+                        function,
+                        frame.result,
+                        never,
+                        "function-never",
+                        "diverging function return type"
+                );
+                T2Type replacement = replace_callable_channels(
+                        checker,
+                        callable,
+                        never,
+                        frame.yields,
+                        frame.sends
+                );
+                if (replacement != T2_TYPE_INVALID) {
+                        callable  = replacement;
+                        recursive = find_binding(checker, recursive_symbol);
+                        if (recursive != NULL) {
+                                recursive->type = callable;
+                        }
+                }
         }
 
         if (frame.effectful && !generator) {

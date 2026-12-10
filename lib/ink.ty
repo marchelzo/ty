@@ -738,7 +738,7 @@ fn resolve-border(style) {
         (s: String) => match s {
             'single' => border-style.single,
             'double' => border-style.double,
-            'round'  => border-style.round,
+            'round' or 'rounded' => border-style.round,
             'bold'   => border-style.bold,
             _        => border-style.single
         },
@@ -1172,10 +1172,14 @@ pub class Sized < Component {
     }
 
     render() -> Node {
-        let box   = Box(cls=cls)
-        let frame = box.ml + box.mr + box.pl + box.pr + (box.bstyle ? 2 : 0)
-        let w     = layout-fw ?? layout-max-w
-        <Box cls=cls>{draw(max(((w < INF) ? w : 80) - frame, 1))}</Box>
+        let box    = Box(cls=cls)
+        let frame  = box.ml + box.mr + box.pl + box.pr + (box.bstyle ? 2 : 0)
+        let vframe = box.mt + box.mb + box.pt + box.pb + (box.bstyle ? 2 : 0)
+        let w      = layout-fw ?? layout-max-w
+        let h      = layout-fh ?? layout-max-h
+        let iw     = max(((w < INF) ? w : 80) - frame, 1)
+        let ih     = max(((h < INF) ? h : 24) - vframe, 1)
+        <Box cls=cls>{draw(iw, ih)}</Box>
     }
 }
 

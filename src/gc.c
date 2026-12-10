@@ -1453,27 +1453,40 @@ GCOwnedResize(Ty *ty, void *p, usize n, usize used, char type, bool check)
                 return NULL;
         }
 
-        if (GCBlockSpan == 0) {
-                char *r = check ? gc_resize(ty, p, n) : gc_resize_unchecked(ty, p, n);
-                if (used < n) {
-                        memset(r + used, 0, n - used);
+        if (gc_blockable(n, type)) {
+                if (check) {
+                        CheckUsed(ty);
                 }
-                return r;
+
+                char *q = gc_range_object(ty, n, type);
+                if (q != NULL) {
+                        NoteAlloc(n, type);
+                        PROF_BIND(ty, ALLOC_OF(q));
+
+                        used = min(used, n);
+
+                        if (p != NULL && used > 0) {
+                                memcpy(q, p, used);
+                        }
+
+                        memset(q + used, 0, n - used);
+
+                        gc_free(ty, p);
+
+                        return q;
+                }
+
+                check = false;
         }
 
-        char *q = gc_object(ty, n, type, false, check);
+        char *r = check ? gc_resize(ty, p, n) : gc_resize_unchecked(ty, p, n);
+        ALLOC_OF(r)->type = type;
 
-        used = min(used, n);
-
-        if (p != NULL && used > 0) {
-                memcpy(q, p, used);
+        if (used < n) {
+                memset(r + used, 0, n - used);
         }
 
-        memset(q + used, 0, n - used);
-
-        gc_free(ty, p);
-
-        return q;
+        return r;
 }
 
 static isize

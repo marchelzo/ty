@@ -210,6 +210,49 @@ td code {
   color: #928374;
 }
 
+.bench-source {
+  margin: 0 0 0.5rem;
+  border: 1px solid #bbb;
+  background: var(--bg-card);
+}
+
+.bench-source > summary {
+  cursor: pointer;
+  padding: 0.4rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: #eeeecc;
+  user-select: none;
+}
+
+.bench-source > summary:hover {
+  background: #e4e4bc;
+}
+
+.bench-source-body {
+  padding: 0.6rem 0.8rem 0.2rem;
+}
+
+.bench-source-body details {
+  margin: 0 0 0.6rem;
+}
+
+.bench-source-body details > summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+  user-select: none;
+}
+
+.bench-source-body pre {
+  margin: 0 0 0.4rem;
+  max-height: 520px;
+  overflow: auto;
+}
+
 blockquote {
   margin: 0 0 0.8rem;
   padding: 0.4rem 0.8rem;

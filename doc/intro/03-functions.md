@@ -145,6 +145,10 @@ pp(fun2(nums))
 Backticks can be used to refer to operators as functions:
 
 ```ty
-let sum-ints = [\_.map(int), \_.scan(/\d+/)].fold(&sum, `.`)
-pp(sum-ints('the answer is 32 plus 10'))
+let xs = [1, 2, 3, 4, 5]
+pp(xs.fold(`+`))
+pp(xs.fold(`*`))
+
+let f = [(\_ + 1), (\_ * 2), (\_ - 3)].fold(id, `.`)
+pp(f(10))
 ```

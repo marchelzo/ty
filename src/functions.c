@@ -7202,7 +7202,7 @@ SETID(setgid)
 TY_BUILTIN(os_setegid)
 SETID(setegid)
 
-// os.exit(status: Int) -> _
+// os.exit(status: Int) -> Never
 noreturn TY_BUILTIN_RAW(os_exit)
 {
         ASSERT_ARGC("os.exit()", 1);

@@ -1,0 +1,49 @@
+import os
+
+fn die-exit(msg: String) {
+    eprint(msg)
+    os.exit(1)
+}
+
+fn die-throw(msg: String) {
+    throw RuntimeError(msg)
+}
+
+fn die-explicit(msg: String) -> Never {
+    throw RuntimeError(msg)
+}
+
+fn narrow-after-os-exit(x: String | nil) -> String {
+    if x == nil {
+        os.exit(1)
+    }
+    x.upper()
+}
+
+fn narrow-after-inferred-exit(x: String | nil) -> String {
+    if x == nil {
+        die-exit('missing')
+    }
+    x.upper()
+}
+
+fn narrow-after-inferred-throw(x: String | nil) -> String {
+    if x == nil {
+        die-throw('missing')
+    }
+    x.upper()
+}
+
+fn narrow-after-explicit-never(x: String | nil) -> String {
+    if x == nil {
+        die-explicit('missing')
+    }
+    x.upper()
+}
+
+pub fn never-flow-narrowing() {
+    assert(narrow-after-os-exit('ok') == 'OK')
+    assert(narrow-after-inferred-exit('hi') == 'HI')
+    assert(narrow-after-inferred-throw('yo') == 'YO')
+    assert(narrow-after-explicit-never('ty') == 'TY')
+}

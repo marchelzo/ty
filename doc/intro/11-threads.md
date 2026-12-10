@@ -13,7 +13,7 @@ import os
 import time (now)
 
 fn slow-square(x) {
-    os.sleep(0.1)
+    os.sleep(100ms)
     x * x
 }
 
@@ -22,19 +22,19 @@ let thread = Thread(slow-square, 7)
 let result = thread.join()
 let t1 = now()
 
-print("Computed {result} in {t1 - t0:.3} seconds")
+print("Computed {result} in {t1 - t0:.3}")
 ```
 
 ## Atomic
 
-`Atomic` wraps an integer for lock-free atomic operations. It supports `+=`, `-=`, `load()`, `store()`, and `try-swap()` (CAS).
+`Atomic` wraps an integer for lock-free atomic operations. It supports `fetch-add()`, `fetch-sub()`, `load()`, `store()`, and `try-swap()` (CAS).
 
 ```ty
 let counter = Atomic(0)
 
 let threads = [Thread(fn () {
     for ..1000 {
-        counter += 1
+        counter.fetch-add(1)
     }
 }) for ..4]
 
@@ -111,7 +111,7 @@ let q = SharedQueue()
 
 q.put(42)
 print(q.try-take())
-print(q.try-take(0.01))
+print(q.try-take(10ms))
 ```
 
 ## ThreadPool and Future
@@ -156,7 +156,7 @@ mtx.unlock()
 t.join()
 ```
 
-`cv.broadcast()` wakes all waiters. `cv.wait(mtx, timeout)` accepts an optional timeout in seconds.
+`cv.broadcast()` wakes all waiters. `cv.wait(mtx, timeout)` accepts an optional timeout `Duration` (or deadline `Time`).
 
 
 ## Thread-local storage

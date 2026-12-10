@@ -19,16 +19,6 @@ go(90)
 
 > Looking for the standard library? See the [Standard Library Reference](pkg-prelude.html).
 
-## Getting Ty
-
-On arm64 macOS and amd64 Linux, you can install Ty with the following command:
-
-```console
-$ curl -fSsL https://based.lol/ty/install.sh | sh
-```
-
-On other platforms, you can try building [from source](https://github.com/marchelzo/ty).
-
 ## A note on the type system
 
 Ty is dynamically typed, but it has a modest gradual type system that is used for type inference and static type checking. This is optional and can be disabled by running Ty with the `-q` option. Inferred types are used by the JIT compiler to guide optimizations, but otherwise have no effect on runtime behavior.

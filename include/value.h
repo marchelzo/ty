@@ -119,6 +119,7 @@ enum {
         X(Class)                \
         X(Spread)               \
         X(Splat)                \
+        X(Bang)                 \
         X(Gather)               \
         X(Kwargs)               \
         X(Pack)                 \

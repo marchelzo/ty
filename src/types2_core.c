@@ -1437,7 +1437,10 @@ bool
 t2_primitive_bind_nominal(T2Universe *universe, T2TypeKind kind, T2Type nominal)
 {
         T2Node const *node = (universe == NULL) ? NULL : get_node(universe, nominal);
-        bool structural = (kind == T2_TYPE_TUPLE) || (kind == T2_TYPE_RECORD);
+        bool structural = (kind == T2_TYPE_TUPLE)
+                       || (kind == T2_TYPE_RECORD)
+                       || (kind == T2_TYPE_FUNCTION)
+                       || (kind == T2_TYPE_OVERLOAD);
         if (
                 (node == NULL)
              || (node->kind != T2_TYPE_NOMINAL)
@@ -1445,8 +1448,6 @@ t2_primitive_bind_nominal(T2Universe *universe, T2TypeKind kind, T2Type nominal)
              || (kind == T2_TYPE_ERROR)
              || (
                         ((kind < T2_TYPE_OBJECT) || (kind > T2_TYPE_STRING))
-                     && (kind != T2_TYPE_FUNCTION)
-                     && (kind != T2_TYPE_OVERLOAD)
                      && !structural
                 )
         ) {

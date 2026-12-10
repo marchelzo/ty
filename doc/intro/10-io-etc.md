@@ -87,7 +87,7 @@ dbg(run(['ls', '-l', '/tmp']).ok?)
 dbg(run('/bin/sh', ['not-sh', '-c', 'echo $0']).stdout)
 
 for cmd in ['echo hi', 'exit 3', 'sleep 5'] {
-    let result = sh(cmd, timeout=0.5)
+    let result = sh(cmd, timeout=500ms)
     print(match result.fate {
         Success     => "ok: {result.stdout.trim()}",
         Exit(code)  => "failed with status {code}",
@@ -116,7 +116,7 @@ fn echo-server() {
 
     for (;;) {
         if not let Ok(events) = os.poll([sock, *conns]) {
-            os.sleep(1.0)
+            os.sleep(1s)
             continue
         }
 
@@ -139,5 +139,3 @@ fn echo-server() {
     }
 }
 ```
-
-### 

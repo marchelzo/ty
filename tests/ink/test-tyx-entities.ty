@@ -12,10 +12,21 @@ class RegexPropText < Component {
     }
 }
 
+class BareAmpText < Component {
+    render() -> Node {
+        <Text>Refresh & clear &amp; a&b &unknown;</Text>
+    }
+}
+
 pub fn named-tyx-entities() {
     let h = TestHarness(EntityText(), cols=40, rows=4)
     assert(h.plain-text == '&<>"\'A')
     // The self-close delimiter override must not steal a regex that begins
     // an attribute value or one nested inside a parenthesized expression.
     TestHarness(RegexPropText(), cols=40, rows=4)
+}
+
+pub fn bare-ampersand-in-tyx-text() {
+    let h = TestHarness(BareAmpText(), cols=50, rows=4, color?=false)
+    assert(h.plain-text == 'Refresh & clear & a&b &unknown;')
 }

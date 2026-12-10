@@ -59,6 +59,11 @@ pub fn clap-options-stop-at-trailing-positionals() {
     assert(code == 0, "exit {code}: {err}")
 }
 
+clap! Interleaved {
+    verbose: Bool, short: 'v', long: 'verbose'
+    format: String, short: 'f', long: 'format'
+}
+
 pub fn clap-durations() {
     let (code, err) = forked(fn () {
         let (opts, _) = Timed.parse(['prog', '-w', '1.5ms'])
@@ -67,6 +72,21 @@ pub fn clap-durations() {
         let (opts, _) = Timed.parse(['prog', '--every', '90s'])
         assert(opts.every == 90s)
         assert(opts.within == nil)
+    })
+    assert(code == 0, "exit {code}: {err}")
+}
+
+pub fn clap-interleaved-flags-without-repeat-pos() {
+    let (code, err) = forked(fn () {
+        let (opts, rest) = Interleaved.parse(['prog', 'KTS-1', '-v', 'KTS-2', '--format', 'json'])
+        assert(opts.verbose == true)
+        assert(opts.format == 'json')
+        assert(rest == ['KTS-1', 'KTS-2'])
+
+        let (opts2, rest2) = Interleaved.parse(['prog', 'KTS-1', '--', '-v', '--format', 'json'])
+        assert(opts2.verbose == false)
+        assert(opts2.format == nil)
+        assert(rest2 == ['KTS-1', '-v', '--format', 'json'])
     })
     assert(code == 0, "exit {code}: {err}")
 }

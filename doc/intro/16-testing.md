@@ -4,7 +4,7 @@
 
 Tests live in their own files, normally under `tests/`. In a test file, every top-level `pub fn` is a test:
 
-```ty
+```ty no-run
 fn three() -> Array[Int] {
     [1, 2, 3]
 }
@@ -120,7 +120,7 @@ pub fn rejects-bad-input() {
 
 A test whose first parameter is named `t` receives a `Test` object:
 
-```ty
+```ty no-run
 import ty.test (Test)
 
 pub fn writes-a-file(t: Test) {
@@ -153,7 +153,7 @@ pub fn needs-postgres(t: Test) {
 
 `t.step(name, f)` runs part of a test as a named step. A failing step fails the test, but the remaining steps still run, so one run reports every broken step. `t.skip` inside a step skips only that step. `t.step` returns whether the step passed.
 
-```ty
+```ty no-run
 pub fn session(t: Test) {
     let s = start-session()
     t.step('hover', -> assert(s.hover(1, 4) != nil))
@@ -186,7 +186,7 @@ Each row is a separate test, with IDs `adds[0]`, `adds[1]` and `adds[zero]`. `Ca
 
 A fixture is a function marked `@fixture`. A test receives one by naming it as a parameter:
 
-```ty
+```ty no-run
 import ty.test (Test, fixture)
 
 @fixture
@@ -224,13 +224,12 @@ The order around a test is: `before-each` hooks, fixtures, the test, `after-each
 
 `patch(target, replacement)` replaces a value for the rest of the test. The target can be a function, including one in another module, a builtin such as `time.now`, a global, an object field or a dictionary entry. Everything that refers to the target sees the replacement, including code in other modules and code the JIT has already compiled. The original is put back when the test ends, or at the end of a `with` block, or when you call `restore()` on the value `patch` returns.
 
-```ty
-import time
+```ty no-run
 import ty.test (patch)
 import billing
 
 pub fn invoices-are-dated() {
-    patch(time.now, () -> 1700000000.0)
+    patch(time, () -> time({year: 2023, mon: 11, mday: 14}, utc: true))
     assert(billing.invoice().date == '2023-11-14')
 }
 
@@ -243,7 +242,7 @@ pub fn retries-once() {
 
 `patch-method(Class, name, f)` replaces a method on a class. The replacement takes the receiver as an explicit first parameter:
 
-```ty
+```ty no-run
 patch-method(Client, 'fetch', (self: Client, url: String) -> "fake {url}")
 patch-method(Client, 'label', (self: Client) -> 'fake', kind: 'getter')
 patch-method(Client, 'make', () -> FakeClient(), kind: 'static')
@@ -255,7 +254,7 @@ patch-method(Client, 'fetch', (self: Client, url: String) -> '', only: client)
 
 A `Spy` records its calls:
 
-```ty
+```ty no-run
 import ty.test (Spy, spy, stub, spy-method)
 
 let s = spy(billing.charge)          // calls through to the real function
@@ -288,7 +287,7 @@ Under `ty --test`, the test file passed to `--test` is still type-checked, but i
 
 Decorators from `ty.test` attach metadata to a test. They must be the outermost decorators.
 
-```ty
+```ty no-run
 import ty.test (skip, skip-if, platform, xfail, todo, tags, timeout, slow, only)
 
 @skip-if(!__linux__, 'io_uring is Linux-only')
@@ -301,7 +300,7 @@ pub fn zstd-roundtrip() { ... }
 pub fn count-word-boundaries() { ... }
 
 @tags('slow', 'net')
-@timeout(30.0)
+@timeout(30s)
 pub fn fetches-index() { ... }
 
 @todo('needs a fake clock')
@@ -317,7 +316,7 @@ pub fn expires-session() { }
 
 To skip a whole file, call `skip-file(reason)` or `skip-file-unless(cond, reason)` at the top level. For code that won't even compile on some platforms, put the alternative in the `#|else` arm:
 
-```ty
+```ty no-run
 #|if __apple__
 import apple (..)
 
@@ -335,11 +334,11 @@ skip-file('Apple-only APIs')
 
 A directory can contain a `__test__.ty` that configures it and everything below it:
 
-```ty
+```ty no-run
 import ffi as c
 import ty.test.config (configure, skip-dir)
 
-configure(opt-in: true, serial: true, timeout: 120.0, tags: ['db'])
+configure(opt-in: true, serial: true, timeout: 120s, tags: ['db'])
 
 if c.open('pq') == nil {
     skip-dir('libpq is not installed')

@@ -1092,54 +1092,64 @@ lex_tyx(Ty *ty)
                         goto Unterminated;
 
                 case '&':
-                        semi = strchr(SRC, ';');
-                        if (UNLIKELY(semi == NULL)) {
-                                goto Unterminated;
-                        }
-                        if (UNLIKELY(semi - SRC > 31)) {
-                                goto BadEntity;
-                        }
-                        if (SRC[1] == '#') {
-                                rune = strtol(SRC + 2, &end, 10);
-                                if (end != semi) {
-                                        error(
-                                                ty,
-                                                "invalid numeric entity in tyx literal: %.*s",
-                                                (int)(semi - SRC),
-                                                SRC
-                                        );
+                {
+                        char const *p = SRC + 1;
+                        bool matched  = false;
+                        if (p < END && *p == '#') {
+                                char const *digits = p + 1;
+                                p = digits;
+                                while (p < END && (p - SRC) <= 31 && *p >= '0' && *p <= '9') {
+                                        ++p;
                                 }
-                                if (!utf8proc_codepoint_valid(rune)) {
-                                        error(ty, "invalid codepoint in tyx literal: %04lx", rune);
+                                if (p > digits && p < END && *p == ';') {
+                                        rune = strtol(digits, &end, 10);
+                                        if (!utf8proc_codepoint_valid(rune)) {
+                                                error(ty, "invalid codepoint in tyx literal: %04lx", rune);
+                                        }
+                                        len = utf8proc_encode_char(rune, buf);
+                                        xvPn(text, (char *)buf, len);
+                                        semi = p;
+                                        matched = true;
                                 }
-                                len = utf8proc_encode_char(rune, buf);
-                                xvPn(text, (char *)buf, len);
                         } else {
-                                end = NULL;
-                                for (int i = 0; i < countof(entities); ++i) {
-                                        if (
-                                                (strlen(entities[i].key) == (semi - (SRC + 1)))
-                                             && (strncmp(SRC + 1, entities[i].key, semi - (SRC + 1)) == 0)
-                                        ) {
-                                                end = &entities[i].val;
-                                                break;
+                                while (
+                                        p < END
+                                     && (p - SRC) <= 31
+                                     && (
+                                                (*p >= 'a' && *p <= 'z')
+                                             || (*p >= 'A' && *p <= 'Z')
+                                             || (*p >= '0' && *p <= '9')
+                                        )
+                                ) {
+                                        ++p;
+                                }
+                                if (p > SRC + 1 && p < END && *p == ';') {
+                                        end = NULL;
+                                        for (int i = 0; i < countof(entities); ++i) {
+                                                if (
+                                                        (strlen(entities[i].key) == (usize)(p - (SRC + 1)))
+                                                     && (strncmp(SRC + 1, entities[i].key, p - (SRC + 1)) == 0)
+                                                ) {
+                                                        end = &entities[i].val;
+                                                        break;
+                                                }
+                                        }
+                                        if (end != NULL) {
+                                                xvP(text, *end);
+                                                semi = p;
+                                                matched = true;
                                         }
                                 }
-                                if (end == NULL) {
-BadEntity:
-                                        error(
-                                                ty,
-                                                "unknown entity in tyx literal: &%.*s;",
-                                                (int)(semi - (SRC + 1)),
-                                                SRC + 1
-                                        );
-                                }
-                                xvP(text, *end);
                         }
-                        while (SRC <= semi) {
-                                nextchar(ty);
+                        if (matched) {
+                                while (SRC <= semi) {
+                                        nextchar(ty);
+                                }
+                        } else {
+                                xvP(text, nextchar(ty));
                         }
                         break;
+                }
 
                 case '<':
                 case '{':

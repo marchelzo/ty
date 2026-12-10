@@ -505,7 +505,7 @@ class Class[T] {
     }
 }
 
-class Function : Iter {
+class Function[...Args, R] : Iter[R] {
     __name__:  String;
     __fqn__:   String;
     __class__: ?Class;
@@ -514,11 +514,11 @@ class Function : Iter {
         id
     }
 
-    flip() {
+    flip {
         (a, b) -> self(b, a)
     }
 
-    >*() {
+    >*() -> (((Args,),) -> R) {
         args -> self(*args)
     }
 
@@ -1154,6 +1154,7 @@ macro __define_ast! {
        | ty.LangString[(AST, Array[String | AST | (AST, String | nil, Int | nil, AST)])]
        | ty.LangLiteral[(AST, String)]
        | ty.Spread[AST]
+       | ty.Bang[AST]
        | ty.Splat[AST]
        | ty.Block[Array[AST]]
        | ty.Multi[Array[AST]]
@@ -2895,7 +2896,7 @@ trait Iterable[T] {
         __iter__().find(pred)
     }
 
-    first() {
+    first() -> T | nil {
         __iter__().first()
     }
 
@@ -5308,6 +5309,7 @@ macro __walk! {
             ),
 
             ty.Spread(spread) => ty.Spread(walk(spread, f)),
+            ty.Bang(x)        => ty.Bang(walk(x, f)),
             ty.Splat (splat)  => ty.Splat (walk(splat, f)),
 
             ty.Count(xs)      => ty.Count(walk(xs, f)),

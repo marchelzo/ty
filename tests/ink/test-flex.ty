@@ -274,3 +274,17 @@ pub fn line-fill-extends-the-last-background() {
     assert(h.lines[0].contains?("\x1b[48;5;22m          "))
     assert(!h.lines[1].contains?("\x1b[48;5;22m"))
 }
+
+class SizedWH < ink.Component {
+    render() -> ink.Node {
+        <ink.Box width=16 height=6 border-style="rounded">
+            <ink.Sized draw=((w, h) -> <ink.Text>{w}x{h}</ink.Text>) />
+        </ink.Box>
+    }
+}
+
+pub fn sized-receives-width-and-height-and-rounded-border() {
+    let h = ink.TestHarness(SizedWH(), cols=30, rows=10, color?=false)
+    assert(h.lines[0].starts?('╭'))
+    assert(h.lines[1].contains?('14x4'))
+}

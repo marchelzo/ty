@@ -417,6 +417,7 @@ static bool TestRunnerFailed;
 static Module *GlobalModule;
 static Scope *GlobalScope;
 static Symbol *AnyTypeSymbol;
+static Symbol *NeverTypeSymbol;
 static Symbol *TypeTypeSymbol;
 static Scope *ThreadLocals;
 static u64 t;
@@ -15258,8 +15259,9 @@ compiler_init(Ty *ty)
         class_implement_trait(ty, CLASS_BLOB,         CLASS_ITERABLE);
         class_implement_trait(ty, CLASS_BLOB,         CLASS_INTO_PTR);
 
-        AnyTypeSymbol  = scope_add_type_var(ty, GlobalScope, "Any",  SYM_PUBLIC);
-        TypeTypeSymbol = scope_add_type_var(ty, GlobalScope, "Type", SYM_PUBLIC);
+        AnyTypeSymbol   = scope_add_type_var(ty, GlobalScope, "Any",   SYM_PUBLIC);
+        NeverTypeSymbol = scope_add_type_var(ty, GlobalScope, "Never", SYM_PUBLIC);
+        TypeTypeSymbol  = scope_add_type_var(ty, GlobalScope, "Type",  SYM_PUBLIC);
 }
 
 void
@@ -17499,6 +17501,10 @@ tyexpr(Ty *ty, Expr const *e, u32 flags)
                 v = TAGGED(TyExpr, PTR((void *)e));
         }
 
+        if ((e->type < EXPRESSION_MAX_TYPE) && e->bang) {
+                v = TAGGED(TyBang, v);
+        }
+
         GC_RESUME();
 
         v.src = source_register(ty, e);
@@ -18090,7 +18096,6 @@ cexpr(Ty *ty, Value *v)
                 e->start = src->start;
                 e->end  = src->end;
                 e->mod = src->mod;
-                e->bang = (src->type < EXPRESSION_MAX_TYPE) && src->bang;
         } else {
                 e->start = STATE.mstart;
                 e->end = STATE.mend;
@@ -18293,6 +18298,15 @@ cexpr(Ty *ty, Value *v)
                 e->type = EXPRESSION_SPREAD;
                 e->value = cexpr(ty, &_v);
                 break;
+        }
+
+        case TyBang:
+        {
+                e = cexpr(ty, &_v);
+                if (e != NULL) {
+                        e->bang = true;
+                }
+                return e;
         }
 
         case TySplat:
@@ -23859,6 +23873,7 @@ CompilerReset(Ty *ty)
         GlobalModule    = NULL;
         GlobalScope     = NULL;
         AnyTypeSymbol   = NULL;
+        NeverTypeSymbol = NULL;
         TypeTypeSymbol  = NULL;
         ThreadLocals    = NULL;
         ContextList     = NULL;

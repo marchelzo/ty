@@ -134,31 +134,61 @@ fn run-ty(code: String) -> String | nil {
     (result.fate != Timeout && result.stdout) ? sgr-to-html(result.stdout.comb(/\n$/)) : nil
 }
 
+fn render-bench-sources(spec: String) -> String {
+    let repo-root = doc-root.parent
+    let html = Blob()
+    for line in spec.lines() {
+        let line = line.trim()
+        if #line == 0 { continue }
+        let [name, paths] = line.split(':', 1)
+        let name = name.trim()
+        let [ty-rel, py-rel] = paths.split('|', 1).map(\_.trim())
+        let ty-src = (repo-root / ty-rel).read-text()
+        let py-src = (repo-root / py-rel).read-text()
+        let ty-html = highlight-ty(ty-src)
+        html.push(
+            "<details class=\"bench-source\" id=\"src-{esc(name)}\">"
+            "<summary>{esc(name)}</summary>"
+            "<div class=\"bench-source-body\">"
+            "<details open>"
+            "<summary>Ty (<code>{esc(ty-rel)}</code>)</summary>"
+            "<pre><code class=\"language-ty\">{ty-html}</code></pre>"
+            "</details>"
+            "<details>"
+            "<summary>Python (<code>{esc(py-rel)}</code>)</summary>"
+            "<pre><code class=\"language-python\">{esc(py-src)}</code></pre>"
+            "</details>"
+            "</div>"
+            "</details>\n"
+        )
+    }
+    html.str!()
+}
+
 fn render-code-block(node: _, renderers: _) -> String {
     let lang = node.info-string ?? ''
     let code = node.text ?? ''
 
-    if lang == 'ty' {
+    if lang == 'bench-sources' {
+        return render-bench-sources(code)
+    }
+
+    if lang == 'ty' || lang == 'ty no-run' {
         let highlighted = highlight-ty(code)
-        let json-code = json.encode(code)
-        let output-html = run-ty(code)
+        let output-html = (lang == 'ty') ? run-ty(code) : nil
 
         let html = Blob()
         html.push(
             "<div class=\"code-block\">"
             "<pre><code class=\"language-ty\">"
             "{highlighted}</code></pre>"
-            "<div class=\"code-toolbar\">"
-            "<button class=\"btn-run\""
-            " onclick=\"runCode(this, "
-            "{esc(json-code)})\">"
-            "Run</button></div>"
         )
-        html.push(match output-html {
-            $oh => "<div class=\"code-output visible\">"
-                   "{oh}</div>",
-            a   => '<div class="code-output"></div>'
-        })
+        if let $oh = output-html {
+            html.push(
+                "<div class=\"code-output visible\">"
+                "{oh}</div>"
+            )
+        }
         html.push('</div>')
         return html.str!()
     }
@@ -340,42 +370,6 @@ fn render-page(pg, pages, idx) {
 
 fn write-js() {
     (out-dir / 'tour.js').write('''
-        async function runCode(btn, code) {
-          if (btn.classList.contains('running')) return;
-          btn.classList.add('running');
-          btn.textContent = 'Running\u2026';
-
-          var output = btn.closest('.code-block')
-                         .querySelector('.code-output');
-          output.className = 'code-output visible';
-          output.textContent = 'Running\u2026';
-
-          try {
-            var res = await fetch('/run.ty', {
-              method: 'POST',
-              headers: {
-                'Content-Type':
-                  'application/x-www-form-urlencoded'
-              },
-              body: 'code='
-                + encodeURIComponent(code)
-                + '&input='
-            });
-            var text = await res.text();
-            output.innerHTML = text || '(no output)';
-            output.className =
-              'code-output visible'
-              + (res.ok ? '' : ' error');
-          } catch (e) {
-            output.innerHTML = 'Error: ' + e.message;
-            output.className =
-              'code-output visible error';
-          }
-
-          btn.classList.remove('running');
-          btn.textContent = 'Run';
-        }
-
         document.querySelectorAll('.sidebar nav a')
           .forEach(function(a) {
             a.addEventListener('click', function() {
@@ -383,6 +377,17 @@ fn write-js() {
                 .classList.remove('open');
             });
           });
+
+        function openTargetDetails() {
+          if (!location.hash) return;
+          var el = document.querySelector(location.hash);
+          if (el && el.tagName === 'DETAILS') {
+            el.open = true;
+          }
+        }
+
+        window.addEventListener('hashchange', openTargetDetails);
+        openTargetDetails();
         ''')
 }
 
@@ -476,7 +481,7 @@ if #pages == 0 {
     for mod in pkg-modules {
         let dest = out-dir / "pkg-{mod-slug(mod)}.html"
         let mods-arg = pkg-modules.join(',')
-        let cmd = "{ty-bin} --color=always {doc-ty}"
+        let cmd = "TY_DEFAULT_COLORS=gruvbox-material-light {ty-bin} --color=always {doc-ty}"
                   " --types-file {index-file}"
                   " --search-index {search-file}"
                   " --modules {mods-arg}"
