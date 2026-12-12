@@ -637,7 +637,7 @@ pub class Message {
         }
     }
 
-    read-values(sig: String) -> Tuple {
+    read-values(sig: String) -> (*_,) {
         tuple(*[read-value(t) for t in _sig-split(sig)])
     }
 

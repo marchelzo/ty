@@ -834,7 +834,7 @@ class Array[T] : Iterable[T] {
         for x; i in self {
             if x :: Array {
                 for idx in x.indices() {
-                    yield tuple(*((idx :: Array) ? ([i] + idx) : [i, idx]))
+                    yield tuple(*((idx :: Tuple) ? (i, *idx) : (i, idx)))
                 }
             } else {
                 yield i
