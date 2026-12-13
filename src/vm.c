@@ -2004,19 +2004,29 @@ NewGenerator(Ty *ty, Value fun)
 }
 
 static char const *
-co_up(Ty *ty, co_state *st)
+trace_up(co_state *st)
 {
+        Frame const *frame = vvL(st->frames);
+
         if (
-                (vN(st->frames) == 0)
-             || (vN(st->stack)  == 0)
-             || (vv(st->stack)->type != VALUE_GENERATOR)
+                (vN(st->frames) == 1)
+             && (frame->fp == 1)
+             && (vN(st->stack) > 0)
+             && (vv(st->stack)->type == VALUE_GENERATOR)
         ) {
-                return NULL;
+                Generator *gen = vv(st->stack)->gen;
+
+                if (
+                        !GeneratorIsSuspended(gen)
+                     && (gen->st != NULL)
+                     && (vv(gen->st->frames) != vv(st->frames))
+                     && (vN(gen->st->frames) > 0)
+                ) {
+                        *st = *gen->st;
+                }
         }
 
-        Generator *gen = vv(st->stack)->gen;
-        *st = *gen->st;
-        return gen->ip;
+        return vXx(st->frames).ip;
 }
 
 static void
@@ -10931,7 +10941,6 @@ CaptureContextEx(Ty *ty, ThrowCtx *ctx)
 {
         co_state st = *ty->st;
         char const *ip = IP;
-        char const *up;
 
         while (ip != NULL) {
                 Frame const *frame = vN(st.frames) > 0 ? vvL(st.frames) : NULL;
@@ -10967,19 +10976,12 @@ CaptureContextEx(Ty *ty, ThrowCtx *ctx)
                 xvP(*ctx, (void *)ip);
                 xvP(ctx->locals, locals);
 
-                if (
-                        (vN(st.frames) == 1)
-                     && ((up = co_up(ty, &st)) != NULL)
-                ) {
-                        ip = up;
-                        continue;
-                }
 Next:
                 if (vN(st.frames) == 0) {
                         break;
                 }
 
-                ip = vXx(st.frames).ip;
+                ip = trace_up(&st);
         }
 
         int i = 0;
@@ -10998,7 +11000,6 @@ CaptureContext(Ty *ty, ThrowCtx *ctx)
 {
         co_state st = *ty->st;
         char const *ip = IP;
-        char const *up;
 
         while (ip != NULL) {
                 Frame const *frame = vN(st.frames) > 0 ? vvL(st.frames) : NULL;
@@ -11013,19 +11014,12 @@ CaptureContext(Ty *ty, ThrowCtx *ctx)
 
                 xvP(*ctx, (void *)ip);
 
-                if (
-                        (vN(st.frames) == 1)
-                     && ((up = co_up(ty, &st)) != NULL)
-                ) {
-                        ip = up;
-                        continue;
-                }
-
+Next:
                 if (vN(st.frames) == 0) {
                         break;
                 }
-Next:
-                ip = vXx(st.frames).ip;
+
+                ip = trace_up(&st);
         }
 
         int i = 0;

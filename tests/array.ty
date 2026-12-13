@@ -48,3 +48,11 @@ pub fn shift() {
     try { xs.shift() } catch _ { threw = true }
     assert(threw)
 }
+
+pub fn indices-follow-nested-arrays() {
+    let grid = [[1, 2], [3, 4]]
+    assert(grid.indices().list() == [(0, 0), (0, 1), (1, 0), (1, 1)])
+
+    let xs = [1, [], [2, [3, 4]]]
+    assert(xs.indices().list() == [0, (2, 0), (2, 1, 0), (2, 1, 1)])
+}
