@@ -11259,21 +11259,38 @@ infer_binary_pair(
         }
 
         if (left_kind == T2_TYPE_UNION || right_kind == T2_TYPE_UNION) {
-                T2Type union_type = (left_kind == T2_TYPE_UNION) ? left : right;
-                T2Type other      = (left_kind == T2_TYPE_UNION) ? right : left;
-                usize count       = t2_type_arity(checker->universe, union_type);
-                T2Type result     = t2_primitive(checker->universe, T2_TYPE_NEVER);
-                T2Type missing    = t2_primitive(checker->universe, T2_TYPE_NEVER);
-                T2Type error      = T2_TYPE_INVALID;
-                bool left_union   = (left_kind == T2_TYPE_UNION);
+                T2Type union_type    = (left_kind == T2_TYPE_UNION) ? left : right;
+                T2Type other         = (left_kind == T2_TYPE_UNION) ? right : left;
+                usize count          = t2_type_arity(checker->universe, union_type);
+                T2TypeList seen      = { 0 };
+                T2TypeList results   = { 0 };
+                T2TypeList missings  = { 0 };
+                T2Type error         = T2_TYPE_INVALID;
+                bool left_union      = (left_kind == T2_TYPE_UNION);
                 for (usize i = 0; i < count; ++i) {
                         T2Type arm = t2_type_child(checker->universe, union_type, i);
+                        T2Type resolved_arm = resolved_operation_type(
+                                checker,
+                                arm,
+                                T2_PREFER_LOWER_BOUND
+                        );
+                        bool duplicate = false;
+                        for (usize j = 0; j < vN(seen); ++j) {
+                                if (v__(seen, j) == resolved_arm) {
+                                        duplicate = true;
+                                        break;
+                                }
+                        }
+                        if (duplicate) {
+                                continue;
+                        }
+                        xvP(seen, resolved_arm);
                         T2SolverMark probe = t2_solver_mark(checker->solver);
                         T2Type arm_result = left_union
                                           ? infer_binary_pair(
                                                   checker,
                                                   operation,
-                                                  arm,
+                                                  resolved_arm,
                                                   other,
                                                   site,
                                                   false
@@ -11282,7 +11299,7 @@ infer_binary_pair(
                                                   checker,
                                                   operation,
                                                   other,
-                                                  arm,
+                                                  resolved_arm,
                                                   site,
                                                   false
                                             )
@@ -11292,16 +11309,47 @@ infer_binary_pair(
                              || t2_solver_failed(checker->solver)
                         ) {
                                 t2_solver_rollback(checker->solver, probe);
-                                missing = t2_join(checker->universe, missing, arm);
-                                error   = t2_primitive(checker->universe, T2_TYPE_ERROR);
+                                xvP(missings, arm);
+                                error = t2_primitive(checker->universe, T2_TYPE_ERROR);
                                 continue;
                         }
                         t2_solver_commit(checker->solver, probe);
-                        result = t2_join(checker->universe, result, arm_result);
+                        T2Type canonical = t2_solver_zonk(
+                                checker->solver,
+                                arm_result,
+                                T2_PREFER_SOLUTION_ONLY
+                        );
+                        if (canonical != T2_TYPE_INVALID) {
+                                arm_result = canonical;
+                        }
+                        xvP(results, arm_result);
                 }
+                xvF(seen);
                 if (error == T2_TYPE_INVALID) {
+                        T2Type result = (vN(results) == 0)
+                                      ? t2_primitive(checker->universe, T2_TYPE_NEVER)
+                                      : (vN(results) == 1)
+                                      ? v__(results, 0)
+                                      : t2_union(
+                                                checker->universe,
+                                                vv(results),
+                                                vN(results)
+                                        );
+                        xvF(results);
+                        xvF(missings);
                         return result;
                 }
+                T2Type missing = (vN(missings) == 0)
+                               ? t2_primitive(checker->universe, T2_TYPE_NEVER)
+                               : (vN(missings) == 1)
+                               ? v__(missings, 0)
+                               : t2_union(
+                                         checker->universe,
+                                         vv(missings),
+                                         vN(missings)
+                                 );
+                xvF(results);
+                xvF(missings);
                 if (diagnose) {
                         char const *name = binary_operation_name(operation);
                         T2Diagnostic *diagnostic = add_diagnostic(

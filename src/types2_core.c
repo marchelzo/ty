@@ -3578,10 +3578,12 @@ typedef struct t2_relation_pair {
 typedef struct t2_relation_context {
         T2Universe const   *universe;
         vec(T2RelationPair) pairs;
+        T2Index             pair_index;
         usize               steps;
         usize               step_limit;
         bool                gradual;
         bool                failed;
+        bool                saw_computed;
 } T2RelationContext;
 
 static T2Relation
@@ -4873,6 +4875,7 @@ subtype_compute(
         }
 
         if (a->kind == T2_TYPE_COMPUTED || b->kind == T2_TYPE_COMPUTED) {
+                context->saw_computed = true;
                 return T2_RELATION_DEFERRED;
         }
 
@@ -5413,17 +5416,31 @@ subtype_relation(
                 return T2_RELATION_YES;
         }
 
-        for (usize i = 0; i < vN(context->pairs); ++i) {
-                T2RelationPair const *pair = v_(context->pairs, i);
-                if (pair->subtype != subtype || pair->supertype != supertype) {
-                        continue;
+        u64 pair_key = ((u64)subtype << 32) | supertype;
+        if (context->pair_index.capacity != 0) {
+                u32 existing;
+                if (t2_index_find(&context->pair_index, pair_key, &existing)) {
+                        T2RelationPair const *pair = v_(context->pairs, existing);
+                        if (pair->state == T2_PAIR_COMPLETE) {
+                                return pair->result;
+                        }
+                        return (progress > pair->progress)
+                             ? T2_RELATION_YES
+                             : T2_RELATION_COMPLEXITY;
                 }
-                if (pair->state == T2_PAIR_COMPLETE) {
-                        return pair->result;
+        } else {
+                for (usize i = 0; i < vN(context->pairs); ++i) {
+                        T2RelationPair const *pair = v_(context->pairs, i);
+                        if (pair->subtype != subtype || pair->supertype != supertype) {
+                                continue;
+                        }
+                        if (pair->state == T2_PAIR_COMPLETE) {
+                                return pair->result;
+                        }
+                        return (progress > pair->progress)
+                             ? T2_RELATION_YES
+                             : T2_RELATION_COMPLEXITY;
                 }
-                return (progress > pair->progress)
-                     ? T2_RELATION_YES
-                     : T2_RELATION_COMPLEXITY;
         }
 
         usize pair_index = vN(context->pairs);
@@ -5434,6 +5451,15 @@ subtype_relation(
                 .state     = T2_PAIR_IN_PROGRESS,
                 .result    = T2_RELATION_COMPLEXITY
         }));
+        if (context->pair_index.capacity != 0) {
+                t2_index_put(&context->pair_index, pair_key, (u32)pair_index);
+        } else if (vN(context->pairs) >= 16) {
+                for (usize i = 0; i < vN(context->pairs); ++i) {
+                        T2RelationPair const *pair = v_(context->pairs, i);
+                        u64 key = ((u64)pair->subtype << 32) | pair->supertype;
+                        t2_index_put(&context->pair_index, key, (u32)i);
+                }
+        }
         T2Relation result = subtype_compute(context, subtype, supertype, progress);
         v__(context->pairs, pair_index).state  = T2_PAIR_COMPLETE;
         v__(context->pairs, pair_index).result = result;
@@ -5473,12 +5499,17 @@ t2_subtype(T2Universe const *universe, T2Type subtype, T2Type supertype)
         };
         T2Relation relation = subtype_relation(&context, subtype, supertype, 0);
         xvF(context.pairs);
+        t2_index_free(&context.pair_index);
         if (context.failed) {
                 return T2_RELATION_COMPLEXITY;
         }
 
         if (
-                ((relation == T2_RELATION_YES) || (relation == T2_RELATION_NO))
+                (
+                        (relation == T2_RELATION_YES)
+                     || (relation == T2_RELATION_NO)
+                     || ((relation == T2_RELATION_DEFERRED) && !context.saw_computed)
+                )
              && (universe->unbound_lookups == unbound)
         ) {
                 remember_relation(universe, key, relation);
@@ -5497,6 +5528,7 @@ t2_gradual_subtype(T2Universe const *universe, T2Type subtype, T2Type supertype)
         };
         T2Relation relation = subtype_relation(&context, subtype, supertype, 0);
         xvF(context.pairs);
+        t2_index_free(&context.pair_index);
 
         return context.failed ? T2_RELATION_COMPLEXITY : relation;
 }
